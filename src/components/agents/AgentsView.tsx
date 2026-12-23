@@ -1,13 +1,15 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { MAX_MEMBERS } from "../../../netlify/shared/team.ts"
-import { agency, type AgentTask, assign, loadBrief, loadIndex, markSeen, removeTask, stopTask } from "../../lib/agency"
+import { agency, type AgentTask, assign, canCarryOn, carryOn, forgetAll, forgetNote, keepNote, loadBrief, loadIndex, markSeen, removeTask, reportOf, stopTask, type TaskStep } from "../../lib/agency"
 import { type AgentInfo, searchAgents, TEAMS, toolNotes } from "../../lib/agents"
 import { download } from "../../lib/canvas"
 import { parseFileChanges } from "../../lib/changes"
-import { renderMarkdown } from "../../lib/markdown"
-import { chatWith } from "../../lib/store"
+import { chatWith, settings, updateSettings } from "../../lib/store"
 import { setView } from "../../lib/view"
 import { Modal } from "../Dialogs"
+import { Enhance } from "../Enhance"
+import { Markdown } from "../Markdown"
+import { ModelPicker } from "../ModelPicker"
 import { IconBot, IconChat, IconCopy, IconDownload, IconMenu, IconStop, IconTrash, IconX } from "../icons"
 
 type Tab = "agency" | "tasks"
@@ -39,6 +41,8 @@ export default function AgentsView(props: { onMenu: () => void }) {
         <span class="small-text muted agents-count">
           <Show when={index()}>{(i) => `${i().agents.length} specialists`}</Show>
         </span>
+        <span class="spacer" />
+        <ModelPicker single />
       </header>
       <div class="tabs-row omni-tabs" role="tablist">
         <button role="tab" aria-selected={tab() === "agency"} classList={{ on: tab() === "agency" }} onClick={() => setTab("agency")}>
@@ -55,8 +59,8 @@ export default function AgentsView(props: { onMenu: () => void }) {
             <a href="https://github.com/msitarzewski/agency-agents" target="_blank" rel="noopener">
               The Agency
             </a>{" "}
-            (MIT). Pick one, or a team of up to {MAX_MEMBERS} who work in order, give them a task, and they report back. Tasks keep running on the server when you
-            close the app.
+            (MIT). Pick one, or a team of up to {MAX_MEMBERS} who work in order, and give them a task. They plan it, do it, check it and report back, and keep going on the
+            server when you close the app.
           </p>
           <Show when={index.error}>
             <p class="notice error small-text">Couldn't load the agents. Check your connection and reopen this screen.</p>
@@ -183,7 +187,7 @@ function AgentSheet(props: { agent: AgentInfo; division?: string; inTeam: boolea
       </button>
       <Show when={showBrief()}>
         <Show when={brief()} fallback={<p class="small-text muted">Loading…</p>}>
-          {(b) => <div class="markdown agent-brief" innerHTML={renderMarkdown(b())} />}
+          {(b) => <Markdown class="agent-brief" text={b()} />}
         </Show>
       </Show>
     </Modal>
@@ -193,10 +197,11 @@ function AgentSheet(props: { agent: AgentInfo; division?: string; inTeam: boolea
 function AssignTray(props: { team: AgentInfo[]; onRemove: (a: AgentInfo) => void; onAssigned: () => void }) {
   const [task, setTask] = createSignal("")
   const [cowork, setCowork] = createSignal(false)
+  const [error, setError] = createSignal<string>()
   const go = () => {
     const text = task().trim()
     if (!text) return
-    void assign(text, props.team, { cowork: cowork() })
+    void assign(text, props.team, { cowork: cowork(), plan: planning() })
     setTask("")
     props.onAssigned()
   }
@@ -226,20 +231,132 @@ function AssignTray(props: { team: AgentInfo[]; onRemove: (a: AgentInfo) => void
         <label class="small-text">
           <input type="checkbox" checked={cowork()} onChange={(e) => setCowork(e.currentTarget.checked)} /> Include Cowork files
         </label>
+        <PlanToggle />
         <span class="spacer" />
+        <Enhance kind="agents" text={task()} onText={setTask} onError={setError} />
         <button class="button primary" disabled={!task().trim()} onClick={go}>
           Assign{props.team.length > 1 ? " to team" : ""}
         </button>
       </div>
-      <p class="small-text muted">Links in the task are read for the agents.</p>
+      <Show when={error()}>
+        <p class="notice error small-text">{error()}</p>
+      </Show>
+      <p class="small-text muted">
+        Agents can open web pages and your included files while they work. {planning() ? "Planning and checking use 2 to 4 extra AI requests." : ""}
+      </p>
     </div>
+  )
+}
+
+/** Plan first, check at the end. On unless turned off; the choice is kept. */
+const planning = () => settings.agentPlan !== false
+function PlanToggle() {
+  return (
+    <label class="small-text">
+      <input type="checkbox" checked={planning()} onChange={(e) => updateSettings({ agentPlan: e.currentTarget.checked })} /> Plan first, check the result
+    </label>
   )
 }
 
 const STATUS: Record<AgentTask["status"], string> = { preparing: "Getting ready…", running: "Working…", done: "Reported back", error: "Stopped with an error", stopped: "Stopped" }
 
-function reportOf(t: AgentTask) {
-  return [`# ${t.task.split("\n")[0].slice(0, 120)}`, ...t.steps.filter((s) => s.text).map((s) => `## ${s.emoji ?? ""} ${s.name}\n\n${s.text.trim()}`)].join("\n\n")
+const isWork = (s: TaskStep) => (s.kind ?? "work") === "work"
+
+/** What agents remember between tasks, for the user to see, add to and remove. */
+function Memory() {
+  const [text, setText] = createSignal("")
+  return (
+    <details class="omni-card memory">
+      <summary>
+        <strong>Memory</strong>
+        <span class="small-text muted">{agency.notes.length ? `${agency.notes.length} note${agency.notes.length === 1 ? "" : "s"} for future tasks` : "Things agents should know every time"}</span>
+      </summary>
+      <p class="small-text muted">Agents see these notes, and the results of your last few tasks, when you give them something new. They can add notes too. Kept on this device.</p>
+      <form
+        class="inline"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (text().trim()) keepNote(text())
+          setText("")
+        }}
+      >
+        <input class="text-input" placeholder="e.g. My shop is in Manchester and sells vintage lamps" aria-label="New note" value={text()} onInput={(e) => setText(e.currentTarget.value)} />
+        <button class="button ghost" type="submit" disabled={!text().trim()}>
+          Add
+        </button>
+      </form>
+      <ul class="memory-list">
+        <For each={agency.notes}>
+          {(n) => (
+            <li>
+              <span>
+                {n.text} <small class="muted">{n.from === "you" ? "from you" : "from an agent"}</small>
+              </span>
+              <button class="icon-button small" aria-label="Forget this" title="Forget" onClick={() => forgetNote(n.id)}>
+                <IconX />
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={agency.notes.length > 1}>
+        <button class="link-button" onClick={() => confirm("Forget every note?") && forgetAll()}>
+          Forget everything
+        </button>
+      </Show>
+    </details>
+  )
+}
+
+/** "Step 2 of 4" with a bar, while a task runs. */
+function Progress(props: { task: AgentTask }) {
+  const done = () => props.task.steps.filter((s) => s.status === "done").length
+  const now = () => props.task.steps.find((s) => s.status === "running")
+  return (
+    <div class="task-progress" role="status">
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax={props.task.steps.length} aria-valuenow={done()}>
+        <span style={{ width: `${(done() / props.task.steps.length) * 100}%` }} />
+      </div>
+      <span class="small-text muted">
+        {now() ? `${done() + 1 > props.task.steps.length ? props.task.steps.length : done() + 1} of ${props.task.steps.length}: ${now()!.name}` : "Starting…"}
+        {props.task.job ? " · keeps going if you close the app" : ""}
+      </span>
+    </div>
+  )
+}
+
+/** Asks the same agents to change or add to finished work, with their reports to hand. */
+function FollowUp(props: { task: AgentTask }) {
+  const [text, setText] = createSignal("")
+  const [index] = createResource(loadIndex)
+  const agents = () => props.task.steps.filter(isWork).flatMap((s) => index()?.agents.find((a) => a.slug === s.slug) ?? [])
+  // Small changes go to whoever finished the work; a team can be sent round again.
+  const [whole, setWhole] = createSignal(false)
+  const go = () => {
+    const chosen = whole() ? agents() : agents().slice(-1)
+    if (!text().trim() || !chosen.length) return
+    void assign(text().trim(), chosen, { cowork: !!props.task.cowork, plan: whole() && planning() }, props.task)
+    setText("")
+  }
+  return (
+    <form
+      class="follow-up"
+      onSubmit={(e) => {
+        e.preventDefault()
+        go()
+      }}
+    >
+      <input class="text-input" placeholder={`Follow up: "make it shorter", "now do the pricing page"…`} aria-label="Follow up" value={text()} onInput={(e) => setText(e.currentTarget.value)} />
+      <button class="button ghost" type="submit" disabled={!text().trim() || !agents().length}>
+        Send
+      </button>
+      <Show when={agents().length > 1}>
+        <label class="small-text">
+          <input type="checkbox" checked={whole()} onChange={(e) => setWhole(e.currentTarget.checked)} /> Whole team (otherwise {agents().at(-1)?.name})
+        </label>
+      </Show>
+    </form>
+  )
 }
 
 function Tasks(props: { onAgency: () => void }) {
@@ -253,6 +370,7 @@ function Tasks(props: { onAgency: () => void }) {
           </button>
         </div>
       </Show>
+      <Memory />
       <Show when={!agency.tasks.length}>
         <div class="cw-empty">
           <IconBot />
@@ -272,7 +390,11 @@ function TaskCard(props: { task: AgentTask }) {
   const t = () => props.task
   const [saved, setSaved] = createSignal<string>()
   const active = () => t().status === "preparing" || t().status === "running"
-  const files = createMemo(() => t().steps.flatMap((s) => (s.status === "done" ? parseFileChanges(s.text) : [])))
+  const files = createMemo(() => {
+    // The last version of a file wins, so a team that improves one file saves it once.
+    const all = t().steps.flatMap((s) => (s.status === "done" && isWork(s) ? parseFileChanges(s.text) : []))
+    return [...new Map(all.map((f) => [f.path, f])).values()]
+  })
   const saveFiles = async () => {
     const { writeText, restoreCowork } = await import("../../lib/coworkspace")
     await restoreCowork()
@@ -282,7 +404,7 @@ function TaskCard(props: { task: AgentTask }) {
   const saveReport = async () => {
     const { writeText, restoreCowork, findFile } = await import("../../lib/coworkspace")
     await restoreCowork()
-    const base = `report-${t().steps.map((s) => s.slug.split("-").pop()).join("-")}`.slice(0, 60)
+    const base = `report-${t().steps.filter(isWork).map((s) => s.slug.split("-").pop()).join("-")}`.slice(0, 60)
     let path = `${base}.md`
     for (let n = 2; findFile(path); n++) path = `${base} (${n}).md`
     writeText(path, reportOf(t()))
@@ -291,11 +413,12 @@ function TaskCard(props: { task: AgentTask }) {
   return (
     <article class="omni-card task-card">
       <header class="omni-card-head">
-        <span class="team-emojis">{t().steps.map((s) => s.emoji ?? "🤖").join("")}</span>
+        <span class="team-emojis">{t().steps.filter(isWork).map((s) => s.emoji ?? "🤖").join("")}</span>
         <div class="omni-card-title">
-          <strong>{t().steps.map((s) => s.name).join(" → ")}</strong>
+          <strong>{t().steps.filter(isWork).map((s) => s.name).join(" → ")}</strong>
           <span class="small-text muted">
             {STATUS[t().status]} · {new Date(t().at).toLocaleString()}
+            {t().follows ? " · follow-up" : ""}
           </span>
         </div>
         <Show when={active()}>
@@ -311,22 +434,27 @@ function TaskCard(props: { task: AgentTask }) {
       <Show when={t().context.length}>
         <p class="small-text muted">With: {t().context.join(", ")}</p>
       </Show>
-      <Show when={active() && t().job}>
-        <p class="small-text muted">Running on the server: it keeps going if you close the app.</p>
+      <Show when={active()}>
+        <Progress task={t()} />
       </Show>
       <For each={t().steps}>
         {(s, i) => (
-          <details class="task-step" open={s.status === "running" || (t().status !== "running" && i() === t().steps.length - 1) || s.status === "error"}>
+          <details class="task-step" open={s.status === "running" || (!active() && i() === t().steps.findLastIndex(isWork)) || s.status === "error"}>
             <summary>
               <span class={`step-dot ${s.status}`} />
               {s.emoji ?? "🤖"} <strong>{s.name}</strong>
               <span class="small-text muted">
                 {" "}
-                · {s.status === "waiting" ? "waiting" : s.status === "running" ? "working…" : s.status === "done" ? "reported" : "failed"}
+                · {s.status === "waiting" ? "waiting" : s.status === "running" ? (s.activity?.at(-1) ?? "working…") : s.status === "done" ? (s.kind === "plan" ? "planned" : s.kind === "check" ? "checked" : "reported") : "failed"}
               </span>
             </summary>
+            <Show when={s.activity?.length}>
+              <ul class="step-activity small-text muted">
+                <For each={s.activity}>{(a) => <li>{a}</li>}</For>
+              </ul>
+            </Show>
             <Show when={s.text}>
-              <div class="markdown step-report" innerHTML={renderMarkdown(s.text)} />
+              <Markdown class="step-report" title={s.name} text={s.text} />
             </Show>
             <Show when={s.error}>
               <p class="notice error small-text">{s.error}</p>
@@ -339,6 +467,14 @@ function TaskCard(props: { task: AgentTask }) {
       </For>
       <Show when={t().error && !t().steps.some((s) => s.error === t().error)}>
         <p class="notice error small-text">{t().error}</p>
+      </Show>
+      <Show when={canCarryOn(t())}>
+        <div class="ai-row">
+          <button class="button primary small-button" onClick={() => void carryOn(t().id)}>
+            Carry on from here
+          </button>
+          <span class="small-text muted">Finished steps are kept.</span>
+        </div>
       </Show>
       <Show when={!active() && t().steps.some((s) => s.text)}>
         <div class="ai-row">
@@ -360,6 +496,7 @@ function TaskCard(props: { task: AgentTask }) {
         <Show when={saved()}>
           <p class="small-text muted">{saved()}</p>
         </Show>
+        <FollowUp task={t()} />
       </Show>
     </article>
   )

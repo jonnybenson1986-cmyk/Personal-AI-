@@ -1,7 +1,8 @@
 // Replies generated on the server (see netlify/shared/jobs.ts), so they finish even when the
 // app is closed. Starting one returns an id the caller saves; following it reads the progress
 // and turns it into the same text/thinking events a live stream gives.
-import type { TeamMember } from "../../netlify/shared/team.ts"
+import type { TeamStep } from "../../netlify/shared/orchestrate.ts"
+import type { Team } from "../../netlify/shared/team.ts"
 import type { StreamEvents, StreamResult } from "./types"
 
 /** A failed job, with the upstream HTTP status when there was one. */
@@ -20,7 +21,7 @@ export interface JobStart {
     model: string
     messages: unknown[]
     reasoning?: boolean
-    team?: { task: string; members: TeamMember[] }
+    team?: Team
   }
   secrets: { openrouterKey?: string; sitePass?: string }
 }
@@ -51,17 +52,6 @@ export async function startJob(req: JobStart, signal?: AbortSignal): Promise<str
   return body.id
 }
 
-/** One agent's part of a team job, as the server reports it. */
-export interface StepProgress {
-  name: string
-  status: "waiting" | "running" | "done" | "error"
-  text: string
-  thinking: string
-  servedBy?: string
-  notice?: string
-  error?: string
-}
-
 interface Progress {
   status: "queued" | "running" | "done" | "error" | "stopped"
   text: string
@@ -72,9 +62,8 @@ interface Progress {
   notice?: string
   error?: string
   code?: number
-  route?: string
-  result?: unknown
-  steps?: StepProgress[]
+  steps?: TeamStep[]
+  memory?: string[]
 }
 
 /**
@@ -123,7 +112,7 @@ const QUEUE_LIMIT_MS = 2 * 60 * 1000
  * Follows a job until it ends, passing new text on as events. Stopping (the signal) cancels
  * the job on the server. Network failures are retried, since the job carries on regardless.
  */
-export async function followJob(id: string, events: StreamEvents, signal: AbortSignal, onSteps?: (steps: StepProgress[]) => void): Promise<StreamResult> {
+export async function followJob(id: string, events: StreamEvents, signal: AbortSignal, onSteps?: (steps: TeamStep[], memory?: string[]) => void): Promise<StreamResult> {
   let text = 0
   let thinking = 0
   let served = false
@@ -153,7 +142,7 @@ export async function followJob(id: string, events: StreamEvents, signal: AbortS
       }
       const p = (await res.json()) as Progress
       // A team's reports come whole each time (they're kept even if a later step fails).
-      if (p.steps) onSteps?.(p.steps)
+      if (p.steps) onSteps?.(p.steps, p.memory)
       if (!served && p.servedBy) {
         served = true
         events.servedBy(p.servedBy)

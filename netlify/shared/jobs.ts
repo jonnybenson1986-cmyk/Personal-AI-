@@ -7,10 +7,11 @@
 // Keys are never stored: they travel with the start request only. The request itself is
 // deleted as soon as the job starts, and finished jobs are deleted once the app has them (or
 // after a day).
-import { freeFallback, isFreeModel, json, PLACEHOLDER_KEY } from "./proxy.ts"
+import { billedExtra, freeFallback, isFreeModel, json, PLACEHOLDER_KEY } from "./proxy.ts"
 import { purgeLimits } from "./limit.ts"
+import { loopStart, ModelError, newSteps, runTeam, type TeamStep, type ToolCall, type ToolSpec } from "./orchestrate.ts"
 import { paidUnlocked } from "./passcode.ts"
-import { readTeam, type TeamMember, teamMessages } from "./team.ts"
+import { readTeam, type Team } from "./team.ts"
 
 export interface JobStore {
   get(key: string): Promise<unknown>
@@ -25,18 +26,7 @@ export interface JobInput {
   messages: unknown[]
   reasoning?: boolean
   /** Agents working on a task in order, each reporting back (see team.ts). */
-  team?: { task: string; members: TeamMember[] }
-}
-
-/** One agent's part of a team job. */
-export interface StepRecord {
-  name: string
-  status: "waiting" | "running" | "done" | "error"
-  text: string
-  thinking: string
-  servedBy?: string
-  notice?: string
-  error?: string
+  team?: Team
 }
 
 export interface JobSecrets {
@@ -55,7 +45,9 @@ export interface JobRecord {
   /** HTTP status of a failed upstream request, so the app can explain it. */
   code?: number
   /** Each agent's report, for a team job. */
-  steps?: StepRecord[]
+  steps?: TeamStep[]
+  /** Notes agents asked to keep for later tasks. */
+  memory?: string[]
   updated: number
 }
 
@@ -64,6 +56,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Upstream answers worth one more try before any text: busy, rate-limited, or briefly down. */
 const RETRYABLE = new Set([429, 500, 502, 503, 504])
 const MAX_RETRY_WAIT_S = 8
+/** A team can wait longer: free models allow about 20 requests a minute, and it uses several. */
+const MAX_TEAM_WAIT_S = 30
+/** OpenRouter sends something at least every few seconds, even while a model is thinking. */
+const STALL_MS = 90_000
+export const NO_ANSWER = "The model answered with nothing. Try again, or pick another model."
 const KEEP_MS = 24 * 60 * 60 * 1000
 /** Stops a little before the 15-minute limit, so the job can still record what happened. */
 const RUN_LIMIT_MS = 14 * 60 * 1000
@@ -84,7 +81,11 @@ export function upstreamFor(input: JobInput, secrets: JobSecrets, env: (name: st
   if (!key) {
     key = env("OPENROUTER_API_KEY")
     if (!key) return { error: "Add your free OpenRouter key in Settings to start chatting.", code: 401 }
-    if (!isFreeModel(input.model) && !paidUnlocked(secrets.sitePass, env)) return { error: "The site's key only works with free models.", code: 403 }
+    if (!paidUnlocked(secrets.sitePass, env)) {
+      if (!isFreeModel(input.model)) return { error: "The site's key only works with free models.", code: 403 }
+      const extra = billedExtra({ messages: input.messages })
+      if (extra) return { error: extra, code: 403 }
+    }
   }
   return { url: `${openrouterOrigin}/v1/chat/completions`, key, extra: { ...freeFallback(input.model), ...(input.reasoning ? { reasoning: { effort: "high" } } : {}) } }
 }
@@ -189,40 +190,96 @@ export async function purgeOld(store: JobStore, now = Date.now()) {
 
 interface Chunk {
   model?: string
-  error?: { message?: string }
-  choices?: { finish_reason?: string | null; delta?: { content?: string | null; reasoning?: string | null; reasoning_details?: { text?: string; summary?: string }[] } }[]
+  error?: { message?: string; code?: number | string }
+  choices?: {
+    finish_reason?: string | null
+    delta?: {
+      content?: string | null
+      reasoning?: string | null
+      reasoning_details?: { text?: string; summary?: string }[]
+      tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[]
+    }
+  }[]
 }
 
-/** Reads an SSE chat-completions stream into the record, calling `progress` as it goes. */
-export async function readStream(body: ReadableStream<Uint8Array>, job: JobRecord, progress: () => Promise<void>) {
-  const decoder = new TextDecoder()
-  let buffer = ""
-  for await (const bytes of body as unknown as AsyncIterable<Uint8Array>) {
-    buffer += decoder.decode(bytes, { stream: true })
-    const lines = buffer.split("\n")
-    buffer = lines.pop()!
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue
-      const data = line.slice(5).trim()
-      if (!data || data === "[DONE]") continue
-      let chunk: Chunk
-      try {
-        chunk = JSON.parse(data)
-      } catch {
-        continue
-      }
-      if (chunk.error) throw new Error(chunk.error.message ?? "The model stopped with an error.")
-      if (!job.servedBy && chunk.model) job.servedBy = chunk.model
-      const choice = chunk.choices?.[0]
-      const delta = choice?.delta
-      if (delta?.reasoning) job.thinking += delta.reasoning
-      else for (const d of delta?.reasoning_details ?? []) job.thinking += d.text ?? d.summary ?? ""
-      if (delta?.content) job.text += delta.content
-      if (choice?.finish_reason === "length") job.notice = "The response hit the length limit."
-      if (choice?.finish_reason === "error") throw new Error("The model stopped with an error. Try again or pick another model.")
-    }
-    await progress()
+/** What a stream is read into: a job, or one step of a team's. */
+type Target = Pick<JobRecord, "text" | "thinking" | "servedBy" | "notice">
+
+/** One read, or an error when nothing at all arrives for too long. */
+async function readOrStall(reader: ReadableStreamDefaultReader<Uint8Array>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([reader.read(), new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new ModelError("The model stopped responding partway. Try again, or pick another model.")), ms)))])
+  } finally {
+    clearTimeout(timer)
   }
+}
+
+/** Reads an SSE chat-completions stream into the record, calling `progress` as it goes. Gives any tool calls. */
+export async function readStream(body: ReadableStream<Uint8Array>, job: Target, progress: () => Promise<void>, stallMs = STALL_MS): Promise<{ toolCalls: ToolCall[] }> {
+  const decoder = new TextDecoder()
+  const reader = body.getReader()
+  const calls = new Map<number, ToolCall>()
+  let buffer = ""
+  let finished = false
+  let checked = 0
+  try {
+    for (;;) {
+      const { done, value } = await readOrStall(reader, stallMs)
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split("\n")
+      buffer = lines.pop()!
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue
+        const data = line.slice(5).trim()
+        if (!data) continue
+        if (data === "[DONE]") {
+          finished = true
+          continue
+        }
+        let chunk: Chunk
+        try {
+          chunk = JSON.parse(data)
+        } catch {
+          continue
+        }
+        if (chunk.error) throw new ModelError(chunk.error.message ?? "The model stopped with an error.", Number(chunk.error.code) || undefined)
+        if (!job.servedBy && chunk.model) job.servedBy = chunk.model
+        const choice = chunk.choices?.[0]
+        const delta = choice?.delta
+        if (delta?.reasoning) job.thinking += delta.reasoning
+        else for (const d of delta?.reasoning_details ?? []) job.thinking += d.text ?? d.summary ?? ""
+        if (delta?.content) job.text += delta.content
+        for (const t of delta?.tool_calls ?? []) {
+          const at = t.index ?? 0
+          const call = calls.get(at) ?? { id: "", name: "", args: "" }
+          if (t.id) call.id = t.id
+          if (t.function?.name) call.name = t.function.name
+          call.args += t.function?.arguments ?? ""
+          calls.set(at, call)
+        }
+        if (choice?.finish_reason) finished = true
+        if (choice?.finish_reason === "length") job.notice = "The response hit the length limit."
+        if (choice?.finish_reason === "error") throw new ModelError("The model stopped with an error. Try again or pick another model.")
+      }
+      if (job.text.length - checked > 2_000) {
+        checked = job.text.length
+        const loop = loopStart(job.text)
+        if (loop !== undefined) {
+          job.text = job.text.slice(0, loop)
+          job.notice = "The model started repeating itself, so it was stopped."
+          finished = true
+          break
+        }
+      }
+      await progress()
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+  if (!finished && job.text) job.notice = "The connection ended before the reply was finished."
+  return { toolCalls: [...calls].sort(([a], [b]) => a - b).map(([i, c]) => ({ ...c, id: c.id || `call_${i}` })) }
 }
 
 /** Runs a job to the end. Called by the background function; never throws (a throw would retry it). */
@@ -276,7 +333,7 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
     const res = await post(body)
     if (!RETRYABLE.has(res.status)) return res
     const header = res.headers.get("retry-after")
-    const wait = header !== null && header.trim() !== "" && Number.isFinite(Number(header)) ? Math.min(MAX_RETRY_WAIT_S, Number(header)) : 2
+    const wait = header !== null && header.trim() !== "" && Number.isFinite(Number(header)) ? Math.min(input.team ? MAX_TEAM_WAIT_S : MAX_RETRY_WAIT_S, Number(header)) : 2
     await res.body?.cancel().catch(() => {})
     await new Promise((resolve) => setTimeout(resolve, wait * 1000))
     retried++
@@ -295,47 +352,71 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
   }
   try {
     if (input.team) {
-      // Each agent in turn, with the reports before it; the job is done when the last one is.
-      const { task, members } = input.team
-      const steps: StepRecord[] = members.map((m) => ({ name: m.name, status: "waiting", text: "", thinking: "" }))
+      const steps = newSteps(input.team)
       job.steps = steps
-      const reports: string[] = []
-      for (let i = 0; i < members.length && job.status === "running"; i++) {
-        const step = steps[i]
-        step.status = "running"
-        await save().catch(() => {})
-        const res = await send({ model: input.model, messages: teamMessages(task, members, i, reports), stream: true, ...up.extra })
+      let toolsWork = true
+      const siteUrl = deps.siteUrl
+      const call = async (messages: unknown[], into: TeamStep, tools?: ToolSpec[], mayCall = true): Promise<{ toolCalls: ToolCall[] }> => {
+        const request = { model: input.model, messages, stream: true, ...up.extra }
+        const offered = tools && toolsWork ? { tools, ...(mayCall ? {} : { tool_choice: "none" }) } : {}
+        // One more go when nothing at all comes back.
+        for (let attempt = 0; ; attempt++) {
+          const res = await send({ ...request, ...offered }).catch((e: unknown) => {
+            throw controller.signal.aborted ? e : new ModelError("Couldn't reach OpenRouter. Try again in a minute.")
+          })
+          if (!res.ok || !res.body) {
+            const f = await failure(res)
+            // Some models can't use tools: carry on without them.
+            if ("tools" in offered && [400, 404].includes(f.code) && /tool/i.test(f.message)) {
+              toolsWork = false
+              return call(messages, into)
+            }
+            throw new ModelError(f.message, f.code)
+          }
+          const answer = await readStream(res.body, into, progress)
+          if (into.text.trim() || answer.toolCalls.length || attempt) return answer
+        }
+      }
+      await runTeam(input.team, steps, {
+        call,
+        changed: () => save().catch(() => {}),
+        remember: (note) => void (job.memory ??= []).push(note),
+        // Through the site's own reader, which checks addresses and runs apart from this function.
+        readPage: siteUrl
+          ? async (url) => {
+              const res = await fetch(`${siteUrl}/api/read?url=${encodeURIComponent(url)}`, { signal: controller.signal })
+              const page = (await res.json().catch(() => ({}))) as { title?: string; text?: string; error?: { message?: string } }
+              if (!res.ok || !page.text) throw new Error(page.error?.message ?? `the page couldn't be read (${res.status}).`)
+              return [page.title, page.text].filter(Boolean).join("\n\n")
+            }
+          : undefined,
+      })
+      job.status = "done"
+    } else {
+      for (let attempt = 0; job.status === "running"; attempt++) {
+        const res = await send({ model: input.model, messages: input.messages, stream: true, ...up.extra })
         if (!res.ok || !res.body) {
           const f = await failure(res)
-          Object.assign(step, { status: "error", error: f.message })
-          Object.assign(job, { status: "error", error: `${step.name}: ${f.message}`, code: f.code })
+          Object.assign(job, { status: "error", error: f.message, code: f.code })
           break
         }
-        await readStream(res.body, step as unknown as JobRecord, progress)
-        // The thinking was only worth showing while it ran.
-        Object.assign(step, { status: "done", thinking: "" })
-        reports.push(step.text)
-      }
-      if (job.status === "running") job.status = "done"
-    } else {
-      const res = await send({ model: input.model, messages: input.messages, stream: true, ...up.extra })
-      if (!res.ok || !res.body) {
-        const f = await failure(res)
-        Object.assign(job, { status: "error", error: f.message, code: f.code })
-      } else {
         await readStream(res.body, job, progress)
-        job.status = "done"
+        if (job.text.trim()) job.status = "done"
+        // An empty answer isn't a reply: try once more, then say so.
+        else if (attempt) Object.assign(job, { status: "error", error: NO_ANSWER })
       }
     }
   } catch (e) {
-    // A team step that was running when it failed is marked as failed too.
-    const running = job.steps?.find((st) => st.status === "running")
-    if (running) Object.assign(running, { status: "error", error: e instanceof Error ? e.message : String(e) })
+    const failed = job.steps?.find((st) => st.status === "running" || st.status === "error")
+    if (failed) Object.assign(failed, { status: "error", error: failed.error ?? (e instanceof Error ? e.message : String(e)) })
     const reason = controller.signal.reason instanceof Error ? controller.signal.reason.message : ""
     if (reason === "cancelled") job.status = "stopped"
     else {
       job.status = "error"
-      job.error = reason === "timeout" ? "The reply took longer than 14 minutes and was stopped." : e instanceof Error ? e.message : String(e)
+      const message = e instanceof Error ? e.message : String(e)
+      job.error = reason === "timeout" ? (input.team ? "The task took longer than 14 minutes. Carry on from here to finish it." : "The reply took longer than 14 minutes and was stopped.") : failed ? `${failed.name}: ${message}` : message
+      if (failed && reason === "timeout") failed.error = "Ran out of time."
+      if (e instanceof ModelError && e.code) job.code = e.code
     }
   } finally {
     clearTimeout(timer)

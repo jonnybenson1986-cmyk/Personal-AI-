@@ -102,9 +102,9 @@ export const TEAMS: { name: string; hint: string; slugs: string[] }[] = [
 export function toolNotes(tools: string[] = []) {
   const notes: string[] = []
   const has = (t: string) => tools.includes(t)
-  if (has("WebFetch")) notes.push("Web pages: links in your task are read for it")
+  if (has("WebFetch")) notes.push("Web pages: it reads links in your task, and can open others while it works")
   if (has("WebSearch")) notes.push("Web search: not built in, so paste links to the pages it should use")
-  if (has("Read") || has("Edit")) notes.push("Files: your Cowork files can go with the task")
+  if (has("Read") || has("Edit")) notes.push("Files: your Cowork files can go with the task, and it can open them as it needs")
   if (has("Write") || has("Edit")) notes.push("Deliverables: files it writes can be saved to Cowork")
   if (has("Bash")) notes.push("Commands: can't run here, so it works without them")
   return notes
