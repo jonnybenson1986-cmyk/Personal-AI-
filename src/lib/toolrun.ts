@@ -2,8 +2,8 @@
 // and the user's own files, repo, notes and past chats. (Live data is fetched from here rather
 // than the site's server because those services limit each address, and servers share theirs.)
 import { calculateTool, filePart, readPageTool, type ToolCall, type ToolResult } from "../../netlify/shared/toolloop.ts"
-import { excerpt, searchChats } from "./chattools"
-import { decodeText, isImage } from "./history"
+import { excerpt, searchChats } from "./chattools.ts"
+import { decodeText, isImage } from "./history.ts"
 import type { Attachment, Conversation, RepoTarget } from "./types"
 
 export interface ToolContext {
@@ -17,10 +17,23 @@ export interface ToolContext {
 
 const fail = (text: string, did?: string): ToolResult => ({ text: `Error: ${text}`, did })
 
+const PATIENCE_MS = 12_000
+
+/** Fetches JSON, giving up when stopped or when it's slow. (By hand, as iPhones before iOS 17.4 lack AbortSignal.any.) */
 async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) })
-  if (!res.ok) throw new Error(res.status === 429 ? "the service is busy" : `the service answered ${res.status}`)
-  return (await res.json()) as T
+  const own = new AbortController()
+  const stop = () => own.abort(signal.reason)
+  const timer = setTimeout(() => own.abort(new DOMException("Too slow", "TimeoutError")), PATIENCE_MS)
+  if (signal.aborted) stop()
+  signal.addEventListener("abort", stop, { once: true })
+  try {
+    const res = await fetch(url, { signal: own.signal })
+    if (!res.ok) throw new Error(res.status === 429 ? "the service is busy" : `the service answered ${res.status}`)
+    return (await res.json()) as T
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener("abort", stop)
+  }
 }
 
 async function wikipedia(query: string, signal: AbortSignal): Promise<ToolResult> {

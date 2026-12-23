@@ -78,7 +78,7 @@ export function App() {
       </div>
     </Show>
     <Show when={ownKeyRefused() && siteOpenRouter() && !hideKeyNote() && !showSettings() && !needRefresh()}>
-      <div class="toast" role="status">
+      <div class="toast at-top" role="status">
         <span>The OpenRouter key saved on this device doesn't work any more, so free models are using the site's key.</span>
         <button class="button primary" onClick={() => setShowSettings(true)}>
           Settings

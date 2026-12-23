@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { afterEach, test } from "node:test"
+import { issuePass } from "../netlify/shared/passcode.ts"
 import { type JobRecord, type JobStore, jobsApi, newJobId, purgeOld, readStream, runJob, upstreamFor, validJobId } from "../netlify/shared/jobs.ts"
 
 const realFetch = globalThis.fetch
@@ -296,4 +297,70 @@ test("the polling endpoint doesn't start jobs: starts go through the rate-limite
     allowStart: false,
   })
   assert.equal(res.status, 405)
+})
+
+const lookup = { type: "function", function: { name: "convert_currency", description: "Converts money", parameters: { type: "object", properties: { amount: { type: "number" } }, required: ["amount"] } } }
+
+test("how a reply is to be made is checked before it starts, and kept with the request", async () => {
+  const { store, data } = memoryStore()
+  const start = (more: Record<string, unknown>) => api(store, "POST", "/api/jobs", { input: { ...input, ...more }, secrets: { openrouterKey: "sk-or-mine" } })
+  for (const [more, why] of [
+    [{ models: "openrouter/free" }, /models couldn't be read/],
+    [{ models: ["a", "b", "c", "d"] }, /models couldn't be read/],
+    [{ effort: "enormous" }, /thinking level/],
+    [{ tools: [{ type: "openrouter:web_search" }] }, /tools couldn't be read/],
+    [{ tools: Array(30).fill(lookup) }, /tools couldn't be read/],
+    [{ tools: [{ ...lookup, function: { ...lookup.function, description: "x".repeat(50_000) } }] }, /tools couldn't be read/],
+  ] as const) {
+    const { res, json } = await start(more)
+    assert.equal(res.status, 400)
+    assert.match(json.error.message, why)
+  }
+  assert.equal(data.size, 0)
+  const asked = { models: ["openrouter/free", "z-ai/glm-5.3:free"], effort: "high", tools: [lookup], check: true, search: true, context: 128_000 }
+  const { json } = await start({ ...asked, something: "else" })
+  assert.deepEqual(data.get(`input/${json.id}`), { ...input, reasoning: false, ...asked })
+})
+
+test("the site's key stays with free models and free features, whatever else is asked for", () => {
+  const vars = env({ OPENROUTER_API_KEY: "sk-or-site", PAID_PASSCODE: "2468" })
+  const up = (more: object, secrets = {}) => upstreamFor({ ...input, provider: "openrouter", ...more }, secrets, vars) as { code?: number; key?: string }
+  assert.equal(up({ models: ["openrouter/free", "z-ai/glm-5.3:free"], effort: "high", tools: [lookup], check: true }).key, "sk-or-site")
+  assert.equal(up({ models: ["openrouter/free", "anthropic/claude-opus"] }).code, 403)
+  assert.equal(up({ search: true }).code, 403)
+  // Unlocked with the passcode, or paid for with the user's own key, it's all allowed.
+  for (const secrets of [{ sitePass: issuePass(vars) }, { openrouterKey: "sk-or-mine" }]) assert.equal(up({ models: ["anthropic/claude-opus"], search: true }, secrets).code, undefined)
+})
+
+test("a reply that needs the user's device ends with what to look up", async () => {
+  const { store } = memoryStore()
+  const bodies: any[] = []
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)))
+    const calls = [
+      { index: 0, id: "c1", function: { name: "calculate", arguments: '{"expression":"250 * 2"}' } },
+      { index: 1, id: "c2", function: { name: "convert_currency", arguments: '{"amount":250}' } },
+    ]
+    return new Response(sse(chunk("Let me check."), { choices: [{ delta: { tool_calls: calls }, finish_reason: "tool_calls" }] }, "[DONE]"))
+  }) as typeof fetch
+  const calculate = { type: "function", function: { name: "calculate", description: "Sums", parameters: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] } } }
+  const { json } = await api(store, "POST", "/api/jobs", { input: { ...input, tools: [calculate, lookup], effort: "low" }, secrets: { openrouterKey: "sk-or-mine" } })
+  await runJob(json.id, { openrouterKey: "sk-or-mine" }, { store, env: env({}) })
+  assert.equal(bodies.length, 1)
+  assert.deepEqual([bodies[0].reasoning, bodies[0].tools.length], [{ effort: "low" }, 2])
+
+  const { json: job } = await api(store, "GET", `/api/jobs/${json.id}`)
+  // Its remark isn't an answer, the sum is already done, and only the lookup is left.
+  assert.deepEqual([job.status, job.text, job.activity], ["done", "", ["Calculated"]])
+  assert.deepEqual(job.handover.calls, [{ id: "c2", name: "convert_currency", args: '{"amount":250}' }])
+  assert.deepEqual(job.handover.messages.map((m: any) => [m.role, m.tool_call_id]), [["assistant", undefined], ["tool", "c1"]])
+})
+
+test("when an answer is written again, the app is given all of it", async () => {
+  const { store } = memoryStore()
+  const id = newJobId()
+  await store.set(`job/${id}`, { status: "running", text: "Four.", thinking: "", rev: 1, updated: Date.now() } satisfies JobRecord)
+  const text = async (query: string) => (await api(store, "GET", `/api/jobs/${id}?${query}`)).json.text
+  assert.equal(await text("text=5"), "Four.") // it had 5 characters of the first version
+  assert.equal(await text("text=2&rev=1"), "ur.")
 })

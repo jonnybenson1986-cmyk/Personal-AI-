@@ -4134,7 +4134,9 @@ video.media-full {
   overflow-wrap: anywhere;
 }
 
-.key-state {
+.field > .key-state {
+  font-weight: 400;
+  font-size: 13px;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -4156,4 +4158,33 @@ video.media-full {
 
 .toast > .button {
   flex-shrink: 0;
+}
+
+/* Clear of the message box, which it would otherwise cover on a phone. */
+.toast.at-top {
+  top: 64px;
+  bottom: auto;
+}
+
+@media (max-width: 480px) {
+  /* What's connected to the chat gets a line of its own, so Send stays where it is. */
+  .composer-bar > .chip {
+    order: -2;
+  }
+
+  .composer-bar:has(> .chip)::before {
+    content: "";
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .menu {
+    max-width: calc(100vw - 56px);
+  }
+}
+
+@media (max-width: 350px) {
+  .composer-bar .small-button .label {
+    display: none;
+  }
 }

@@ -1,6 +1,6 @@
 import { createSignal, type JSX, Show } from "solid-js"
 import { canChat, refreshStatus } from "../lib/catalog"
-import { ownKeyState, siteOpenRouter, sitePasscode } from "../lib/route"
+import { ownKeyRefused, ownKeyState, siteOpenRouter, sitePasscode } from "../lib/route"
 import { paidModels, unlockPaid } from "../lib/providers"
 import { isIOS } from "../lib/install"
 import { clearAll, settings, updateSettings } from "../lib/store"
@@ -190,7 +190,7 @@ export function SettingsDialog(props: { onClose: () => void }) {
       <p class="small-text key-status">
         Status: <strong>{canChat() ? "ready" : "the site has no OpenRouter key yet: add one below"}</strong>
       </p>
-      <Show when={sitePasscode() && !settings.openrouterKey.trim()}>
+      <Show when={sitePasscode() && (!settings.openrouterKey.trim() || ownKeyRefused())}>
         <PaidUnlock />
       </Show>
       <KeyField
@@ -216,6 +216,16 @@ export function SettingsDialog(props: { onClose: () => void }) {
         onChange={(background) => updateSettings({ background })}
       />
       <h3 class="section">Assistant</h3>
+      <label class="field">
+        <span>Custom instructions</span>
+        <small>Things to do, or not do, in every new chat.</small>
+        <textarea
+          rows={4}
+          placeholder="e.g. I'm a product designer in London. Keep answers short and use British spelling."
+          value={settings.system}
+          onChange={(e) => updateSettings({ system: e.currentTarget.value })}
+        />
+      </label>
       <OnOff
         label="Look things up"
         hint="In Chat, the AI can open web pages, check Wikipedia, exchange rates and the weather, do exact sums, read the connected repo, and save files to Cowork. You see each step it takes."
@@ -241,16 +251,6 @@ export function SettingsDialog(props: { onClose: () => void }) {
         </Show>
       </OnOff>
       <h3 class="section">App</h3>
-      <label class="field">
-        <span>Custom instructions</span>
-        <small>Things to do, or not do, in every new chat.</small>
-        <textarea
-          rows={5}
-          placeholder="e.g. I'm a product designer in London. Keep answers short and use British spelling."
-          value={settings.system}
-          onChange={(e) => updateSettings({ system: e.currentTarget.value })}
-        />
-      </label>
       <div class="field">
         <span>Theme</span>
         <Segmented<Settings["theme"]>

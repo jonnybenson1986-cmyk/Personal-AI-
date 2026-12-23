@@ -3,13 +3,17 @@
 A personal AI chat, coding, design and media app that runs on **free open models** (Google Gemma, NVIDIA Nemotron, Z.ai GLM and more) through [OpenRouter](https://openrouter.ai). Deploy it to Netlify and install it on your phone or computer.
 
 - **One AI provider, OpenRouter:** the site's own key (on Netlify) powers every device with nothing to paste. Free models work for everyone; every other model (GPT, Claude, Gemini, Grok and hundreds more) is unlocked per device with the site's passcode, or with your own OpenRouter key.
-- **Auto (free)** picks an available free model for each message, or you can choose a specific one. The model list is live, so new free models appear on their own.
+- **Auto (free)** works out how hard each message is and picks a model to match: a quick one for small talk, the strongest free one for everything else, with others ready if it fails. **Auto (best)** does the same across every model once paid ones are unlocked, and keeps the expensive ones for hard questions. Or choose a specific model. The list is live, so new models appear on their own.
+- **Thinking** (beside the message box): **Auto** thinks harder about harder messages, **Quick** answers fast, and **Deep** thinks longer and checks its answer before it's final.
+- **Looks things up instead of guessing:** exact sums and dates, web pages, Wikipedia, exchange rates, the weather, your past chats, the connected repo, and your Cowork files when you allow it. It can also save a file to Cowork. Each step is shown above the answer, with sources below it.
+- **Memory:** it keeps short notes about you (your shop, how you like things done) and uses them in later chats. See, add and forget them in **Settings → Memory**, or turn it off.
 - **Compare side by side:** send one message to two models at once.
 - **The + menu** adds context and tools to a message:
   - **Photos & files** or **Take a photo**: images and text files.
   - **GitHub repo**: connect any repo, browse its files, and add the ones you want, plus an outline of the whole project. Private repos work with an optional GitHub token in Settings.
   - **Web page**: paste a link and the page's text is added for the AI to read.
-  - **AI tools**: Think longer, Write code, Edit a GitHub repo, Summarize, Translate, Explain simply, Brainstorm, Improve writing.
+  - **Let the AI use**: your Cowork files, in that chat only; and web search, with paid models (billed by OpenRouter, usually 1 to 3 cents a question).
+  - **AI tools**: Write code, Edit a GitHub repo, Summarize, Translate, Explain simply, Brainstorm, Improve writing.
 - **Edit and push to GitHub:** connect a repo (or pick "Edit a GitHub repo"), ask for a change, and the AI writes complete files. A card under the reply shows each file as new or changed (+/− lines). One tap pushes them to GitHub in a single commit: on a new branch with a pull request (the default), or straight to `main`. Pushing never force-pushes, so if the branch changed meanwhile it stops instead of overwriting.
 - **Code workspace** (Code in the sidebar, next to Chat, Design, Cowork, Agents, Images, Video and Audio): open any GitHub repo and work on it like a small IDE:
   - **Files:** the repo as a folder tree; changed files are marked.
@@ -32,7 +36,7 @@ A personal AI chat, coding, design and media app that runs on **free open models
   - Search them, read any agent's full brief, and give a task to one agent or a team of up to 6 who work in order, each building on the reports before (ready-made teams: Landing page sprint, Code review, Idea to plan, Social campaign).
   - **Plan → work → check:** a Planner sets out who does what, the agents work through it, and a Checker compares the result with the task and sends it back once if something's missing. It uses 2 to 4 more AI requests; untick **Plan first, check the result** to skip it.
   - **Tools:** while they work, agents can open web pages and your Cowork files (tick **Include Cowork files**), and keep notes. Each step shows what it did. Files they write can be saved to Cowork in one tap.
-  - **Memory:** notes from you or the agents, and the results of recent tasks, go with each new task. See, add and forget them under **Tasks & reports → Memory**.
+  - **Memory:** the same notes as Chat, and the results of recent tasks, go with each new task. They're also under **Tasks & reports → Memory**.
   - **Follow up** on a report ("make it shorter") with the earlier work to hand. A task that stopped or failed can **Carry on from here**, keeping its finished steps.
   - Tasks run on the site's server, so they keep going when the app is closed; a badge on **Agents** shows new reports, and the app can send a notification.
   - **Chat with** any agent: a new chat guided by its brief.
@@ -84,11 +88,27 @@ A web app stops running when it's closed, so the work happens on Netlify instead
 
 Your keys go only with the request that starts a reply and are never stored. The saved request is deleted as soon as the reply starts, a finished reply is deleted once the app has it, and anything left over is cleaned up after a day. Background functions and Blobs are included in Netlify's free plan. When the server can't run a reply (when running locally with `npm run dev`), the app streams it directly as before, and it only finishes while the app is open. Edits in the photo and audio editors happen on your device and are instant.
 
+### How the assistant works
+
+What happens to a message in Chat:
+
+1. **It's judged** quick, normal or deep from its wording, length, files and code (`src/lib/router.ts`). This happens on your device and costs nothing.
+2. **Models are picked** for that level from OpenRouter's live list: by benchmark scores, by what the message needs (tools, seeing pictures, room for long files), and for Auto (best) by price, up to $1, $12 or $30 per million tokens written. The first is asked, with one or two more to fall back on.
+3. **Instructions are put together** (`src/lib/prompt.ts`): its role, how to work, when to use each tool, format, and awkward cases; then your custom instructions, today's date, the connected repo and the notes that matter to this message. They tell it to go by what it's given, never invent facts or sources, and say when it isn't sure.
+4. **The conversation is fitted in** (`src/lib/history.ts`). Long files share the room, and the assistant can read on in one that was cut. Files from earlier messages are trimmed, and turns that no longer fit are summarized.
+5. **It answers, using tools when they help**: up to 6 rounds and 14 lookups. Sums and web pages are done on the server. Everything else is done by the app when it's asked for, so your files, repo and past chats stay on your device until a question needs them, and only the part that's needed is sent.
+6. **It checks itself.** Data that won't parse and unfinished code blocks are always sent back to be fixed, and an answer that's cut off is carried on. Deep answers are also compared with the question and with what was looked up, and corrected once if something is wrong. If the check can't be made, the first answer stands.
+
+Code, Cowork, Design and Agents have instructions built the same way, for their own jobs. Looking things up contacts Wikipedia, [Frankfurter](https://frankfurter.dev) (exchange rates) and [Open-Meteo](https://open-meteo.com) (weather) straight from your device; turn it off in **Settings → Look things up**.
+
+**Measuring it.** `npm run eval -- https://your-site.netlify.app` asks eight questions whose answers can be checked by rule (sums, dates, an invented source, a missing detail, live data, memory, clean JSON, logic), once as a bare question and once the way Chat works now, and prints both results. It uses about 25 of the day's free requests.
+
 ### Reliability and protection
 
 - **Long chats fit the model.** Each reply sends only what fits the chosen model's context window (60% of it, leaving room for the answer), newest messages first. When older messages no longer fit, the app asks the model once to summarize them and keeps that summary with the chat, so it still remembers the start; if that fails it says older messages were left out. Pictures are resent only for the last two messages.
-- **Busy free models fall back.** A chosen free model is sent with OpenRouter's fallback list (`models: [your model, "openrouter/free"]`), so if it's busy, rate-limited or down, another free model answers instead of an error.
-- **Background jobs retry and don't double up.** The server tries a busy or briefly failing provider (429, 500, 502, 503, 504) once more before any text, after its `Retry-After` (up to 8 seconds). Each start carries a one-off key, so if the connection drops and the app retries, it gets the job already running instead of a second one.
+- **Models that fail are replaced.** Each request names up to three models, so if the first is busy, rate-limited or down, OpenRouter uses the next. If a reply still fails or comes back empty, it's asked for again with the next model first. A model that can't take tools, a thinking level or a set JSON shape is asked again without it.
+- **A dead key says which one it is.** If OpenRouter refuses the key saved on a device, the app says so, sets it aside and carries on with the site's. If it refuses the site's, the message gives its last four characters, so you can tell whether a new key on Netlify has been deployed yet.
+- **Background jobs retry and don't double up.** The server tries a busy or briefly failing provider (429, 500, 502, 503, 504) once more before any text, after its `Retry-After` (up to 8 seconds). Reaching the day's free limit is reported straight away instead. Each start carries a one-off key, so if the connection drops and the app retries, it gets the job already running instead of a second one.
 - **Bad replies are caught.** A reply with nothing in it is tried once more and then reported, one that goes quiet for 90 seconds is stopped, and one that starts repeating itself is cut short. Agents get a limited number of lookups, are stopped if they keep asking for the same thing, and long reports and pages are shortened to fit the model.
 - **Slow pictures don't time out.** Netlify drops a request that hasn't started answering in 40 seconds; the proxy keeps slow ones open until the picture is ready.
 - **Rate limits per visitor.** Job starts (`/api/job-start`, 20 a minute), the AI proxy (`/api/openrouter`, 60 a minute), the page reader (`/api/read`, 30 a minute) and the passcode check (`/api/unlock`, 5 a minute) count requests per IP address in Netlify Blobs, so a script can't drain the site's free key or Netlify credits. Following a running job isn't limited. The count is approximate under a burst of simultaneous requests, and a visitor whose address changes between requests (some mobile networks) gets a fresh allowance each time.
@@ -107,16 +127,23 @@ The app uses the same front-end stack as [opencode](https://github.com/anomalyco
 
 ```
 Browser (SolidJS PWA)
-  └─ openai SDK ──▶ /api/openrouter/*  ──  Netlify Edge Function
-                                           uses your key, or the site's key for free models only,
-                                           and streams the response back from openrouter.ai
+  ├─ /api/job-start ──▶ run-job (background function): writes the reply on the server
+  └─ /api/openrouter/* ──▶ Netlify Edge Function: when the app does it itself, and for media
+        both use your key, or the site's key for free models only, with openrouter.ai
 ```
 
 | Path | What it is |
 | --- | --- |
-| `src/lib/providers.ts` | Streams chat completions from OpenRouter, lists its models |
-| `src/lib/history.ts` | Builds the message history (unit tested) |
-| `src/lib/models.ts` | Picks the chat models out of OpenRouter's list (free, then paid with prices) |
+| `src/lib/router.ts` | How hard a message is, and which models and thinking level suit it (unit tested) |
+| `src/lib/prompt.ts` | The assistant's instructions (unit tested) |
+| `src/lib/chattools.ts`, `src/lib/toolrun.ts` | The tools Chat offers, and doing what they ask on the device |
+| `src/lib/providers.ts` | Runs a reply on the server or in the app, handing lookups to the device; keys; the model list |
+| `src/lib/history.ts` | Fits the conversation and files to the model (unit tested) |
+| `src/lib/models.ts` | Picks the chat models out of OpenRouter's list, with prices, scores and abilities (unit tested) |
+| `netlify/shared/chat.ts` | One reply from start to finish: tools, carrying on, the self-check (unit tested) |
+| `netlify/shared/toolloop.ts`, `netlify/shared/caller.ts` | Letting a model use tools; asking it, with retries and fallback. Shared by Chat and Agents (unit tested) |
+| `netlify/shared/stream.ts`, `netlify/shared/json.ts`, `netlify/shared/schema.ts`, `netlify/shared/calc.ts` | Reading streamed replies, checked JSON, checked tool arguments, exact sums (unit tested) |
+| `scripts/eval.ts`, `scripts/eval-cases.ts` | The before-and-after questions |
 | `src/lib/store.ts` | Chats, streaming state, IndexedDB persistence |
 | `src/components/` | Sidebar, model picker, thread, composer, canvas, settings |
 | `src/lib/github.ts` | Reads repos; pushes files as one commit (branch, pull request) |

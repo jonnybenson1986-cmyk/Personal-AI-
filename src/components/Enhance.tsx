@@ -29,13 +29,13 @@ export function Enhance(props: { kind: PromptKind; text: string; onText: (t: str
     <Show
       when={!undoable()}
       fallback={
-        <button type="button" class="button ghost small-button" onClick={() => props.onText(was()!.from)}>
-          <IconUndo /> Back to mine
+        <button type="button" class="button ghost small-button" aria-label="Back to mine" title="Back to mine" onClick={() => props.onText(was()!.from)}>
+          <IconUndo /> <span class="label">Back to mine</span>
         </button>
       }
     >
-      <button type="button" class="button ghost small-button" title="Rewrites your idea as a fuller prompt (uses the chat model)" disabled={busy() || !props.text.trim() || props.disabled} onClick={() => void go()}>
-        <IconSparkle /> <span class={busy() ? "shimmer" : ""}>{busy() ? "Improving…" : "Improve"}</span>
+      <button type="button" class="button ghost small-button" aria-label={busy() ? "Improving…" : "Improve"} title="Rewrites your idea as a fuller prompt (uses the chat model)" disabled={busy() || !props.text.trim() || props.disabled} onClick={() => void go()}>
+        <IconSparkle /> <span class={`label ${busy() ? "shimmer" : ""}`}>{busy() ? "Improving…" : "Improve"}</span>
       </button>
     </Show>
   )

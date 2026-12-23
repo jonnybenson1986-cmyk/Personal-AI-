@@ -369,7 +369,9 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
   const unread = await readLinks(convId, current, signal)
   const comparing = snapshot.models.length > 1
   const judged = triage({ text: current.text, fileChars: current.attachments.reduce((n, a) => n + (a.mediaType.startsWith("image/") ? 0 : a.data.length * 0.75), 0), repo: !!current.repo, tool: current.tool, answering: askedSomething(history.at(-1), model) })
-  const level = saved.route?.level ?? (current.tool === "think" ? "deep" : !settings.thinking || settings.thinking === "auto" ? judged.level : settings.thinking)
+  // "Thanks!" needs no thought, whatever the Thinking control says.
+  const chatter = judged.smallTalk && !current.tool
+  const level = saved.route?.level ?? (current.tool === "think" ? "deep" : chatter || !settings.thinking || settings.thinking === "auto" ? judged.level : settings.thinking)
   const budget = inputBudget(windowOf(model, level))
 
   // A chat longer than the model can take: condense the oldest turns first, so it remembers them.
