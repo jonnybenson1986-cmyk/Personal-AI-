@@ -104,7 +104,7 @@ export function teamMessages(task: string, members: TeamMember[], index: number,
     { role: "system" as const, content: `${me.brief.trim()}\n\n---\n\n${workingRules(members, index, extra.tools)}` },
     {
       role: "user" as const,
-      content: [task, extra.plan && `The plan for this task (do the part given to ${me.name}):\n\n${extra.plan}`, earlier && `Reports from your teammates so far:\n\n${earlier}`].filter(Boolean).join("\n\n"),
+      content: [task, extra.plan && `The plan for this task (do the part given to ${me.name}):\n\n<plan>\n${extra.plan}\n</plan>`, earlier && `Reports from your teammates so far:\n\n${earlier}`].filter(Boolean).join("\n\n"),
     },
   ]
 }

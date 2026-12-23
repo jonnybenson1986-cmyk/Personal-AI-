@@ -14,7 +14,7 @@ import { purgeLimits } from "./limit.ts"
 import { type Effort, EFFORTS, MAX_MODELS, modelCaller, modelParams } from "./caller.ts"
 import { type ChatTarget, type Handover, runChat } from "./chat.ts"
 import { charBudget, newSteps, runTeam, type TeamStep } from "./orchestrate.ts"
-import { calculateTool, ModelError, readPageTool, type ToolSpec } from "./toolloop.ts"
+import { calculateTool, ModelError, pageText, readPageTool, type ToolSpec } from "./toolloop.ts"
 import { paidUnlocked } from "./passcode.ts"
 import { readTeam, type Team } from "./team.ts"
 
@@ -291,9 +291,9 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
   const readPage = siteUrl
     ? async (url: string) => {
         const res = await fetch(`${siteUrl}/api/read?url=${encodeURIComponent(url)}`, { signal: controller.signal })
-        const page = (await res.json().catch(() => ({}))) as { title?: string; text?: string; error?: { message?: string } }
+        const page = (await res.json().catch(() => ({}))) as Parameters<typeof pageText>[0] & { error?: { message?: string } }
         if (!res.ok || !page.text) throw new Error(page.error?.message ?? `the page couldn't be read (${res.status}).`)
-        return [page.title, page.text].filter(Boolean).join("\n\n")
+        return pageText(page)
       }
     : undefined
   try {

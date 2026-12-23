@@ -148,9 +148,9 @@ async function withContext(id: string, task: string, opts: ContextOptions, follo
   const parts: string[] = [task]
   const labels: string[] = []
   const memory = memoryBlock(agency.notes, agency.tasks.filter((t) => t.id !== id && t.id !== follows?.id), task)
-  if (memory) parts.push(memory)
+  if (memory) parts.push(`<memory>\n${memory}\n</memory>`)
   if (follows) {
-    parts.push(`This follows up an earlier task: "${follows.task.slice(0, 2_000)}"\n\nThe reports from it, to build on or change:\n\n${fitText(reportOf(follows), EARLIER_CHARS)}`)
+    parts.push(`This follows up an earlier task: "${follows.task.slice(0, 2_000)}"\n\nThe reports from it, to build on or change:\n\n<earlier_work>\n${fitText(reportOf(follows), EARLIER_CHARS)}\n</earlier_work>`)
     labels.push("the earlier reports")
   }
   if (opts.cowork) {

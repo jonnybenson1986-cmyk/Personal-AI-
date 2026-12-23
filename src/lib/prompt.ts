@@ -55,7 +55,7 @@ const FORMAT = `# Format
 const GUIDES: [string, string][] = [
   ["calculate", "calculate: for any sum that isn't trivial, any percentage, and days between dates. Don't do these in your head."],
   ["search_wikipedia", "search_wikipedia: to check facts about people, places, events, science and history before stating them."],
-  ["read_web_page", "read_web_page: to open a page they name, or one a search found."],
+  ["read_web_page", "read_web_page: to open a page they name, or one linked in something you've read. It won't open an address you make up."],
   ["convert_currency", "convert_currency and get_weather: for live rates and forecasts. Give the date of what you quote."],
   ["search_past_chats", "search_past_chats: when they mention something from another conversation."],
   ["remember", "remember: when they tell you something lasting about themselves, their work or how they like things done. Don't keep secrets, passwords or passing details."],

@@ -1,6 +1,7 @@
 // A model working with tools: it asks for something, gets the result, and carries on until it
 // can answer. Used by Chat and by agents, on the server and in the app. Every way of going
 // round in circles has a limit here, and arguments are checked before anything runs.
+import { mayOpen } from "./addresses.ts"
 import { calculate, showNumber } from "./calc.ts"
 import { readArgs, type Schema } from "./schema.ts"
 import { fitText } from "./team.ts"
@@ -50,7 +51,7 @@ export const TOOL_RESULT_CHARS = 20_000
 
 // The two tools that work anywhere, with nothing from the user's device.
 
-export const READ_WEB_PAGE = toolSpec("read_web_page", "Opens a public web page and returns its text. Use it for a page the user names or one another tool found. It can't search or sign in.", { url: { type: "string", description: "The page's full https address" } }, ["url"])
+export const READ_WEB_PAGE = toolSpec("read_web_page", "Opens a public web page and returns its text and links. Use it for a page the user names, or one whose address you've seen in something you read: it doesn't open made-up addresses. It can't search or sign in.", { url: { type: "string", description: "The page's full https address" } }, ["url"])
 
 export const CALCULATE = toolSpec(
   "calculate",
@@ -66,6 +67,10 @@ const host = (url: string) => {
     return url.slice(0, 60)
   }
 }
+
+/** What a model is given of a page: its text, then where its links go. */
+export const pageText = (p: { title?: string; text?: string; links?: { text: string; url: string }[] }) =>
+  [p.title, p.text, p.links?.length ? `Links on this page:\n${p.links.map((l) => `- ${l.text}: ${l.url}`).join("\n")}` : ""].filter(Boolean).join("\n\n")
 
 export async function readPageTool(url: string, read: (url: string) => Promise<string>): Promise<ToolResult> {
   try {
@@ -205,6 +210,9 @@ export async function toolLoop<T extends LoopTarget>(messages: unknown[], into: 
         if (!spec) return { text: `Error: there's no tool called ${c.name}. The tools are: ${tools.map((t) => t.function.name).join(", ")}.` }
         const read = readArgs(c.args, spec.function.parameters)
         if ("problem" in read) return { text: `Error: ${read.problem}. Fix that and call it again.` }
+        // (Without repeating the address, or it would count as one that's been seen.)
+        if (c.name === READ_WEB_PAGE.function.name && !mayOpen(String(read.args.url), messages))
+          return { text: "Error: that address isn't one the user gave, or one in anything you've read, so it wasn't opened. Carry on without it, or say which page would help.", did: `Didn't open ${host(String(read.args.url))}: not an address it was given` }
         return o.use(c, read.args)
       }),
     )

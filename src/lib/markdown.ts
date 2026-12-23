@@ -20,17 +20,32 @@ const marked = new Marked({
       const preview = canPreview(language ?? fromPath ?? "", text) ? `<button type="button" class="code-action" data-action="preview">Preview</button>` : ""
       return `<div class="code" data-lang="${langAttr}" data-path="${escapeHtml(path ?? "")}"><div class="code-bar"><span>${label || "code"}</span><span class="code-actions">${preview}<button type="button" class="code-action" data-action="download">Download</button><button type="button" class="code-action" data-action="copy">Copy</button></span></div><pre><code class="hljs">${html}</code></pre></div>`
     },
+    // Shown as a link, not loaded (see LOADS).
+    image({ href, title, text }) {
+      if (/^data:image\//i.test(href)) return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}">`
+      return `<a href="${escapeHtml(href)}">🖼 ${escapeHtml(text || title || "Picture")}</a>`
+    },
     link({ href, text }) {
       return `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`
     },
   },
 })
 
+/**
+ * Attributes that make a browser fetch something. In a reply nothing may load by itself: a page
+ * the AI read could have it write a picture's address with private text in it, and showing the
+ * reply would send that off. Links are fine, since they wait for a click.
+ */
+const LOADS = ["src", "srcset", "poster", "background", "href", "ping"]
+
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "A") {
     node.setAttribute("target", "_blank")
     node.setAttribute("rel", "noopener noreferrer")
+    node.removeAttribute("ping")
+    return
   }
+  for (const name of LOADS) if (!/^\s*data:image\//i.test(node.getAttribute(name) ?? "data:image/")) node.removeAttribute(name)
 })
 
 function escapeHtml(text: string) {
@@ -54,5 +69,5 @@ export function fileExtension(lang: string) {
 }
 
 export function renderMarkdown(text: string) {
-  return DOMPurify.sanitize(marked.parse(text, { async: false }), { ADD_ATTR: ["target"] })
+  return DOMPurify.sanitize(marked.parse(text, { async: false }), { USE_PROFILES: { html: true }, ADD_ATTR: ["target"], FORBID_TAGS: ["style", "form"], FORBID_ATTR: ["style"] })
 }

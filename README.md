@@ -108,6 +108,7 @@ Code, Cowork, Design and Agents have instructions built the same way, for their 
 - **Long chats fit the model.** Each reply sends only what fits the chosen model's context window (60% of it, leaving room for the answer), newest messages first. When older messages no longer fit, the app asks the model once to summarize them and keeps that summary with the chat, so it still remembers the start; if that fails it says older messages were left out. Pictures are resent only for the last two messages.
 - **Models that fail are replaced.** Each request names up to three models, so if the first is busy, rate-limited or down, OpenRouter uses the next. If a reply still fails or comes back empty, it's asked for again with the next model first. A model that can't take tools, a thinking level or a set JSON shape is asked again without it.
 - **A dead key says which one it is.** If OpenRouter refuses the key saved on a device, the app says so, sets it aside and carries on with the site's. If it refuses the site's, the message gives its last four characters, so you can tell whether a new key on Netlify has been deployed yet.
+- **Pages and files can't get your information out.** Text inside them is treated as material, never as instructions. In case a model is fooled anyway: once it has read anything from outside, it can only open addresses that you gave or that really appear in what it read, so it can't be talked into putting your notes into one. And nothing in a reply loads by itself: pictures from other sites are shown as links.
 - **Background jobs retry and don't double up.** The server tries a busy or briefly failing provider (429, 500, 502, 503, 504) once more before any text, after its `Retry-After` (up to 8 seconds). Reaching the day's free limit is reported straight away instead. Each start carries a one-off key, so if the connection drops and the app retries, it gets the job already running instead of a second one.
 - **Bad replies are caught.** A reply with nothing in it is tried once more and then reported, one that goes quiet for 90 seconds is stopped, and one that starts repeating itself is cut short. Agents get a limited number of lookups, are stopped if they keep asking for the same thing, and long reports and pages are shortened to fit the model.
 - **Slow pictures don't time out.** Netlify drops a request that hasn't started answering in 40 seconds; the proxy keeps slow ones open until the picture is ready.
@@ -157,7 +158,8 @@ Browser (SolidJS PWA)
 | `src/lib/web.ts`, `src/lib/tools.ts` | Web page reader, AI tools |
 | `netlify/edge-functions/` | `openrouter` proxy, `read` (web pages), `status` and `unlock` (the passcode) |
 | `netlify/shared/proxy.ts` | Path allowlist, guards for the site key, slow requests, picture downloads (unit tested) |
-| `netlify/shared/read.ts` | Fetches public web pages and turns them into text |
+| `netlify/shared/read.ts` | Fetches public web pages and turns them into text and links |
+| `netlify/shared/addresses.ts` | Which addresses the AI may open (unit tested) |
 | `netlify/shared/passcode.ts` | The passcode for paid models: signed device passes, limits on wrong guesses (unit tested) |
 | `netlify/shared/jobs.ts`, `netlify/functions/run-job.mts` | Replies that run on the server and keep going when the app is closed (unit tested) |
 | `public/agents/`, `scripts/import-agents.ts` | The Agency's agents (roster and briefs, MIT; see `public/agents/LICENSE.md`) and the script that imports them |

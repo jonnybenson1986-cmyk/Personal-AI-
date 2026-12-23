@@ -64,6 +64,33 @@ export function htmlToText(html: string) {
   return { title, text: text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) + "\n\n[Page cut short]" : text }
 }
 
+const MAX_LINKS = 40
+
+/**
+ * Where a page's links go, as full addresses, with those in the main part first. The AI may only
+ * open addresses it has seen, so this is how it gets from page to page.
+ */
+export function pageLinks(html: string, base: URL) {
+  const links = new Map<string, string>()
+  const main = html.match(/<(article|main)[\s>][\s\S]*<\/\1>/i)?.[0] ?? ""
+  for (const part of [main, html])
+    // (Every repeat has a limit, so a page can't be written to make this slow.)
+    for (const m of part.matchAll(/<a\b[^<>]{0,500}?\bhref\s{0,5}=\s{0,5}(?:"([^"<>]{1,1000})"|'([^'<>]{1,1000})')[^<>]{0,1000}>([\s\S]{1,500}?)<\/a>/gi)) {
+      if (links.size >= MAX_LINKS) break
+      const text = decode(m[3].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 80)
+      let url: URL | undefined
+      try {
+        url = allowedUrl(new URL(decode(m[1] ?? m[2]), base).href)
+      } catch {
+        continue
+      }
+      if (!text || !url) continue
+      url.hash = ""
+      if (url.href !== base.href && !links.has(url.href)) links.set(url.href, text)
+    }
+  return [...links].map(([url, text]) => ({ text, url }))
+}
+
 /**
  * Fetches a page, following redirects by hand: every address it moves to is checked by
  * allowedUrl like the first one, so a public page can't send the reader to a private address.
@@ -132,7 +159,7 @@ export async function readPage(req: Request) {
     offset += c.length
   }
   const raw = new TextDecoder().decode(bytes)
-  const page = /html|xhtml/.test(type) ? htmlToText(raw) : { title: "", text: raw.slice(0, MAX_CHARS) }
+  const page = /html|xhtml/.test(type) ? { ...htmlToText(raw), links: pageLinks(raw, url) } : { title: "", text: raw.slice(0, MAX_CHARS) }
   if (!page.text) return json(422, { error: { message: "That page has no readable text (it may need JavaScript)." } })
   return json(200, { url: url.href, ...page })
 }
