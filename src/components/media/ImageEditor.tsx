@@ -1,4 +1,4 @@
-import { createEffect, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js"
 import { del, get, set } from "idb-keyval"
 import { download } from "../../lib/canvas"
 import {
@@ -7,9 +7,11 @@ import {
   applyColor,
   applyVignette,
   aspectCrop,
+  blendMasked,
   boxBlur,
   type Crop,
   clampCrop,
+  enlargedSize,
   type Turn,
   turnCrop,
   turnGeometry,
@@ -20,11 +22,15 @@ import {
   parseAdjust,
   PRESETS,
   RANGES,
+  sameShape,
+  sharpen,
 } from "../../lib/imageops"
-import { ask, editImage, generateImage, mediaModels } from "../../lib/media-ai"
+import { ask, editPicture, loadImageModels, toReference } from "../../lib/media-ai"
+import { defaultImageModel, editors, isBackgroundRemover } from "../../lib/mediaspec"
+import { reason } from "../../lib/openrouter"
 import { paidModels } from "../../lib/providers"
 import { settings } from "../../lib/store"
-import { errorMessage } from "../../lib/providers"
+import { MediaModel, NeedsPaid, useMediaModel } from "./controls"
 import { IconCamera, IconCrop, IconFlip, IconImage, IconMenu, IconPen, IconRedo, IconRotate, IconSparkle, IconText, IconUndo } from "../icons"
 
 type Mark =
@@ -42,7 +48,7 @@ interface Doc {
   marks: Mark[]
 }
 
-type Tab = "adjust" | "filters" | "crop" | "draw" | "text" | "ai"
+type Tab = "adjust" | "filters" | "crop" | "draw" | "text" | "retouch" | "ai"
 
 const SAVE_KEY = "image:last"
 const PREVIEW_SIDE = 1400
@@ -139,9 +145,46 @@ function turnDoc(d: Doc, turn: Turn): Doc {
 }
 const pointXY = ([x, y]: [number, number]) => ({ x, y })
 
-const toBlob = (c: HTMLCanvasElement, type = "image/png", quality = 0.92) => new Promise<Blob>((resolve) => c.toBlob((b) => resolve(b!), type, quality))
+const toBlob = (c: HTMLCanvasElement, type = "image/png", quality = 0.92) =>
+  new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("The picture is too large for this device. Pick a smaller size."))), type, quality))
 
-export default function ImageEditor(props: { onMenu: () => void }) {
+const canvasOf = (width: number, height: number) => {
+  const c = document.createElement("canvas")
+  c.width = width
+  c.height = height
+  return [c, c.getContext("2d", { willReadFrequently: true })!] as const
+}
+
+type Brush = { size: number; points: [number, number][] }[]
+const MARK = "#ff00ff"
+
+function paintBrush(g: CanvasRenderingContext2D, brush: Brush, w: number, h: number) {
+  drawMarks(
+    g,
+    brush.map((b) => ({ kind: "stroke", color: MARK, ...b })),
+    w,
+    h,
+  )
+}
+
+/** Enlarges in steps of at most double, which keeps more detail than one jump, then sharpens. */
+function enlarge(source: HTMLCanvasElement, times: number) {
+  const size = enlargedSize(source.width, source.height, times)
+  let from = source
+  while (from.width < size.width) {
+    const [next, g] = canvasOf(Math.min(size.width, from.width * 2), Math.min(size.height, from.height * 2))
+    g.imageSmoothingQuality = "high"
+    g.drawImage(from, 0, 0, next.width, next.height)
+    from = next
+  }
+  if (from === source) return source
+  const g = from.getContext("2d")!
+  const img = g.getImageData(0, 0, from.width, from.height)
+  g.putImageData(new ImageData(sharpen(img.data, from.width, from.height) as Uint8ClampedArray<ArrayBuffer>, from.width, from.height), 0, 0)
+  return from
+}
+
+export default function ImageEditor(props: { onMenu: () => void; switcher: JSX.Element; picture?: { blob: Blob; name: string }; onPicture?: () => void }) {
   const [doc, setDoc] = createSignal<Doc>()
   const [name, setName] = createSignal("photo")
   const [past, setPast] = createSignal<Doc[]>([])
@@ -157,23 +200,34 @@ export default function ImageEditor(props: { onMenu: () => void }) {
   const [instruction, setInstruction] = createSignal("")
   const [description, setDescription] = createSignal<string>()
   const [aiPrompt, setAiPrompt] = createSignal("")
-  const [imageModel, setImageModel] = createSignal("")
+  const [brush, setBrush] = createSignal<Brush>([])
+  const [brushSize, setBrushSize] = createSignal(6)
+  const [retouch, setRetouch] = createSignal("")
   const [exportOpen, setExportOpen] = createSignal(false)
   const [format, setFormat] = createSignal<"image/png" | "image/jpeg">("image/jpeg")
+  /** The longest side in pixels; 0 is the original size, negative enlarges that many times. */
   const [maxSide, setMaxSide] = createSignal(0)
   // Reloads when paid models are unlocked or locked on this device.
-  const [models] = createResource(() => String(paidModels(settings)), () => mediaModels())
+  const [models] = createResource(() => String(paidModels(settings)), loadImageModels)
+  const usable = createMemo(() => (models.error ? [] : editors(models() ?? [])))
+  const model = useMediaModel("edit", usable, defaultImageModel)
+  // Retouching sends two pictures: the photo, and the photo with the area marked.
+  const retouchers = createMemo(() => usable().filter((m) => m.refs.most >= 2))
+  const retoucher = () => retouchers().find((m) => m.id === model()?.id) ?? defaultImageModel(retouchers())
+  const remover = () => (models.error ? undefined : models()?.find(isBackgroundRemover))
+  let controller: AbortController | undefined
   let preview!: HTMLCanvasElement
   let stage!: HTMLDivElement
   let picker!: HTMLInputElement
   let camera!: HTMLInputElement
 
-  createEffect(() => {
-    const m = models()
-    if (m && !m.image.includes(imageModel())) setImageModel(m.image[0] ?? "")
-  })
-
   onMount(async () => {
+    // A picture sent here from the gallery comes before the one last open.
+    if (props.picture) {
+      open(props.picture.blob, props.picture.name)
+      props.onPicture?.()
+      return
+    }
     const saved = await get<{ doc: Doc; name: string }>(SAVE_KEY).catch(() => undefined)
     if (saved?.doc && !doc()) {
       setDoc({ ...saved.doc, adjust: { ...NEUTRAL, ...saved.doc.adjust } })
@@ -240,17 +294,28 @@ export default function ImageEditor(props: { onMenu: () => void }) {
   createEffect(() => {
     const d = doc()
     const cropping = tab() === "crop"
-    tab()
+    const painted = tab() === "retouch" ? brush() : []
     cancelAnimationFrame(frame)
     if (!d) return
     frame = requestAnimationFrame(async () => {
       const c = await render(d, PREVIEW_SIDE, { full: cropping })
       preview.width = c.width
       preview.height = c.height
-      preview.getContext("2d")!.drawImage(c, 0, 0)
+      const g = preview.getContext("2d")!
+      g.drawImage(c, 0, 0)
+      if (painted.length) {
+        const [over, o] = canvasOf(c.width, c.height)
+        paintBrush(o, painted, c.width, c.height)
+        g.globalAlpha = 0.45
+        g.drawImage(over, 0, 0)
+        g.globalAlpha = 1
+      }
     })
   })
-  onCleanup(() => cancelAnimationFrame(frame))
+  onCleanup(() => {
+    cancelAnimationFrame(frame)
+    controller?.abort()
+  })
 
   // Entering crop mode starts from the current crop.
   createEffect(() => {
@@ -270,8 +335,14 @@ export default function ImageEditor(props: { onMenu: () => void }) {
   }
 
   let stroke: Mark | undefined
+  let painting = false
   function onCanvasDown(e: PointerEvent) {
     if (!doc()) return
+    if (tab() === "retouch" && !busy()) {
+      preview.setPointerCapture(e.pointerId)
+      painting = true
+      setBrush((b) => [...b, { size: brushSize() / 100, points: [frac(e)] }])
+    }
     if (tab() === "draw") {
       preview.setPointerCapture(e.pointerId)
       stroke = { kind: "stroke", color: penColor(), size: penSize() / 100, points: [frac(e)] }
@@ -283,11 +354,15 @@ export default function ImageEditor(props: { onMenu: () => void }) {
     }
   }
   function onCanvasMove(e: PointerEvent) {
+    if (painting) return void setBrush((b) => [...b.slice(0, -1), { ...b.at(-1)!, points: [...b.at(-1)!.points, frac(e)] }])
     if (!stroke || stroke.kind !== "stroke") return
     stroke.points = [...stroke.points, frac(e)]
     setDoc((d) => d && { ...d, marks: [...d.marks.slice(0, -1), { ...stroke! } as Mark] })
   }
-  const onCanvasUp = () => (stroke = undefined)
+  const onCanvasUp = () => {
+    stroke = undefined
+    painting = false
+  }
 
   // Crop box dragging: "move" or a corner ("nw", "ne", "sw", "se").
   let cropDrag: { mode: string; start: [number, number]; from: Crop; ratio?: number } | undefined
@@ -336,10 +411,13 @@ export default function ImageEditor(props: { onMenu: () => void }) {
     if (!d) return
     setBusy("Exporting…")
     try {
-      const c = await render(d, maxSide() || Infinity)
+      let c = await render(d, maxSide() > 0 ? maxSide() : Infinity)
+      if (maxSide() < 0) c = enlarge(c, -maxSide())
       const ext = format() === "image/png" ? "png" : "jpg"
       download(`${name()}-edited.${ext}`, await toBlob(c, format(), 0.92))
       setExportOpen(false)
+    } catch (e) {
+      setError(reason(e))
     } finally {
       setBusy(undefined)
     }
@@ -358,7 +436,7 @@ export default function ImageEditor(props: { onMenu: () => void }) {
       setInstruction("")
       setTab("adjust")
     } catch (e) {
-      setError(errorMessage(e))
+      setError(reason(e))
     } finally {
       setBusy(undefined)
     }
@@ -379,29 +457,90 @@ export default function ImageEditor(props: { onMenu: () => void }) {
         ]),
       )
     } catch (e) {
-      setError(`${errorMessage(e)} (Describing needs a model that can see images.)`)
+      setError(`${reason(e)} (Describing needs a model that can see images.)`)
     } finally {
       setBusy(undefined)
     }
   }
 
-  async function aiImage(mode: "edit" | "generate") {
-    setBusy(mode === "edit" ? "Editing with AI…" : "Creating an image…")
+  /** Runs an AI edit with a Stop button, putting any problem on screen. */
+  async function withAI(label: string, work: (signal: AbortSignal) => Promise<void>) {
+    controller = new AbortController()
+    const { signal } = controller
+    setBusy(label)
     setError(undefined)
     try {
-      if (mode === "edit") replaceSource(await editImage(await toBlob(await render(doc()!, 1536)), aiPrompt(), imageModel()))
-      else {
-        const result = await generateImage(aiPrompt(), imageModel())
-        if (doc()) replaceSource(result)
-        else open(result, "ai-image")
-      }
-      setAiPrompt("")
+      await work(signal)
     } catch (e) {
-      setError(errorMessage(e))
+      if (!signal.aborted) setError(reason(e))
     } finally {
+      controller = undefined
       setBusy(undefined)
     }
   }
+
+  const aiEdit = () =>
+    withAI("Editing with AI…", async (signal) => {
+      const prompt = aiPrompt().trim()
+      const picture = await toReference(await render(doc()!, 2048), 2048)
+      const result = await editPicture(model()!, { prompt: `Edit this picture: ${prompt}. Keep everything else the same. Return the edited picture.`, references: [picture] }, signal, prompt)
+      if (signal.aborted) return
+      replaceSource(result)
+      setAiPrompt("")
+    })
+
+  const removeBackground = () =>
+    withAI("Removing the background…", async (signal) => {
+      const result = await editPicture(remover()!, { prompt: "", references: [await toReference(await render(doc()!, 2048), 2048)] }, signal, "Background removed")
+      if (signal.aborted) return
+      replaceSource(result)
+      // JPEG would fill the see-through parts in.
+      setFormat("image/png")
+    })
+
+  /** Changes only the painted area: the AI redoes the whole picture, and just that part of it is used. */
+  const aiRetouch = () =>
+    withAI("Changing that part…", async (signal) => {
+      const d = doc()!
+      const what = retouch().trim()
+      const full = await render(d, 4096)
+      const w = full.width
+      const h = full.height
+      const [marked, m] = canvasOf(w, h)
+      m.drawImage(full, 0, 0)
+      paintBrush(m, brush(), w, h)
+      const result = await editPicture(
+        retoucher()!,
+        {
+          prompt: `The first picture is a photo. The second is the same photo with one area painted solid magenta. Redo the photo so that the painted area shows: ${what || "whatever would naturally be there, as if the object in it was never there"}. Match the lighting, perspective and texture around it. Keep the same framing, size and everything outside that area exactly as in the first picture. No magenta may remain. Return only the finished photo.`,
+          references: [await toReference(full), await toReference(marked)],
+        },
+        signal,
+        what || "Removed an object",
+      )
+      if (signal.aborted) return
+      const edited = await createImageBitmap(result)
+      if (!sameShape(edited, full)) throw new Error("The model changed the picture's shape, so that part couldn't be put back in place. Its version is in your pictures (Create). Try again, or another model.")
+      // The mask grows a little and softens, so the join doesn't show.
+      const [, mg] = canvasOf(w, h)
+      const soft = Math.max(2, Math.round(Math.max(w, h) / 180))
+      paintBrush(
+        mg,
+        brush().map((b) => ({ ...b, size: b.size + (soft * 2) / w })),
+        w,
+        h,
+      )
+      const [, eg] = canvasOf(w, h)
+      eg.imageSmoothingQuality = "high"
+      eg.drawImage(edited, 0, 0, w, h)
+      const mask = boxBlur(mg.getImageData(0, 0, w, h).data, w, h, soft)
+      const g = full.getContext("2d")!
+      const blended = blendMasked(g.getImageData(0, 0, w, h).data, eg.getImageData(0, 0, w, h).data, mask as Uint8ClampedArray)
+      g.putImageData(new ImageData(blended as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0)
+      replaceSource(await toBlob(full))
+      setBrush([])
+      setRetouch("")
+    })
 
   const cropStyle = () => {
     const c = draftCrop()
@@ -414,7 +553,8 @@ export default function ImageEditor(props: { onMenu: () => void }) {
         <button class="icon-button mobile-only" aria-label="Open sidebar" onClick={props.onMenu}>
           <IconMenu />
         </button>
-        <strong class="tool-title">Photo</strong>
+        <strong class="tool-title">Images</strong>
+        {props.switcher}
         <Show when={doc()}>
           <input class="name-input" value={name()} onChange={(e) => setName(e.currentTarget.value || "photo")} aria-label="File name" />
         </Show>
@@ -438,6 +578,8 @@ export default function ImageEditor(props: { onMenu: () => void }) {
             <option value="image/png">PNG (best quality)</option>
           </select>
           <select class="text-input" value={maxSide()} onChange={(e) => setMaxSide(Number(e.currentTarget.value))} aria-label="Size">
+            <option value="-4">Enlarge 4×</option>
+            <option value="-2">Enlarge 2×</option>
             <option value="0">Full size</option>
             <option value="2048">Large (2048 px)</option>
             <option value="1080">Social (1080 px)</option>
@@ -454,7 +596,7 @@ export default function ImageEditor(props: { onMenu: () => void }) {
           fallback={
             <div class="photo-empty">
               <IconImage />
-              <p class="muted">Open a photo to edit it, or take one with your camera.</p>
+              <p class="muted">Open a photo to edit it, or take one with your camera. To make a new picture with AI, choose Create above.</p>
               <div class="tool-actions">
                 <button class="button primary" onClick={() => picker.click()}>
                   Open photo
@@ -470,7 +612,7 @@ export default function ImageEditor(props: { onMenu: () => void }) {
             <div class="photo-frame">
               <canvas
                 ref={preview}
-                class={`photo-canvas ${tab() === "draw" || (tab() === "text" && textValue().trim()) ? "drawing" : ""}`}
+                class={`photo-canvas ${tab() === "draw" || tab() === "retouch" || (tab() === "text" && textValue().trim()) ? "drawing" : ""}`}
                 onPointerDown={onCanvasDown}
                 onPointerMove={onCanvasMove}
                 onPointerUp={onCanvasUp}
@@ -493,6 +635,7 @@ export default function ImageEditor(props: { onMenu: () => void }) {
                 ["crop", "Crop"],
                 ["draw", "Draw"],
                 ["text", "Text"],
+                ["retouch", "Retouch"],
                 ["ai", "AI"],
               ] as [Tab, string][]}
             >
@@ -507,7 +650,41 @@ export default function ImageEditor(props: { onMenu: () => void }) {
             <div class="notice error">{error()}</div>
           </Show>
           <Show when={busy()}>
-            <p class="small-text shimmer">{busy()}</p>
+            <div class="ai-row">
+              <span class="small-text shimmer">{busy()}</span>
+              <Show when={controller}>
+                <button class="button ghost small-button" onClick={() => controller?.abort()}>
+                  Stop
+                </button>
+              </Show>
+            </div>
+          </Show>
+          <Show when={tab() === "retouch"}>
+            <section class="ai-box">
+              <h3>Change part of the photo</h3>
+              <Show when={retouchers().length} fallback={<Show when={!models.loading}><NeedsPaid>Retouching uses OpenRouter's picture models, which are paid (usually $0.03 to $0.15 a go).</NeedsPaid></Show>}>
+                <p class="small-text muted">Paint over what you want to change, then say what should be there. Leave it blank to remove what's painted. The rest of the photo isn't touched.</p>
+                <div class="tool-actions pen-row">
+                  <label class="slider small">
+                    <span>Brush size</span>
+                    <input type="range" min="1" max="20" step="0.5" value={brushSize()} onInput={(e) => setBrushSize(Number(e.currentTarget.value))} />
+                  </label>
+                  <button class="button ghost small-button" disabled={!brush().length || !!busy()} onClick={() => setBrush((b) => b.slice(0, -1))}>
+                    Undo stroke
+                  </button>
+                  <button class="button ghost small-button" disabled={!brush().length || !!busy()} onClick={() => setBrush([])}>
+                    Clear
+                  </button>
+                </div>
+                <div class="ai-row">
+                  <input class="text-input" placeholder='e.g. "a sleeping cat", or blank to remove' aria-label="What should be there" value={retouch()} onInput={(e) => setRetouch(e.currentTarget.value)} />
+                  <button class="button primary" disabled={!brush().length || !retoucher() || !!busy()} onClick={() => void aiRetouch()}>
+                    <IconSparkle /> {retouch().trim() ? "Change" : "Remove"}
+                  </button>
+                </div>
+                <MediaModel label="Model" use="edit" models={retouchers()} />
+              </Show>
+            </section>
           </Show>
           <Show when={tab() === "adjust"}>
             <div class="sliders">
@@ -649,25 +826,20 @@ export default function ImageEditor(props: { onMenu: () => void }) {
               </Show>
             </section>
             <section class="ai-box">
-              <h3>AI image edit & create</h3>
-              <Show
-                when={models()?.image.length}
-                fallback={<p class="muted small-text">{models() ? "Creating and editing images uses OpenRouter's image models, which are paid. Unlock paid models in Settings → AI (passcode), with credit on the OpenRouter account." : "Loading image models…"}</p>}
-              >
-                <select class="text-input" value={imageModel()} onChange={(e) => setImageModel(e.currentTarget.value)} aria-label="Image model">
-                  <For each={models()?.image ?? []}>
-                    {(id) => <option value={id}>{id}</option>}
-                  </For>
-                </select>
-                <textarea class="text-input" rows={2} placeholder='e.g. "remove the people in the background" or "a cat astronaut, watercolour"' value={aiPrompt()} onInput={(e) => setAiPrompt(e.currentTarget.value)} />
+              <h3>Edit the whole photo with AI</h3>
+              <Show when={usable().length} fallback={<Show when={!models.loading}><NeedsPaid>AI edits use OpenRouter's picture models, which are paid (usually $0.03 to $0.15 a go).</NeedsPaid></Show>}>
+                <textarea class="text-input" rows={2} placeholder='e.g. "make it snowy", "turn it into a watercolour"' aria-label="What to change" value={aiPrompt()} onInput={(e) => setAiPrompt(e.currentTarget.value)} />
                 <div class="ai-row">
-                  <button class="button primary" disabled={!aiPrompt().trim() || !imageModel() || !!busy()} onClick={() => void aiImage("edit")}>
-                    Edit this photo
+                  <button class="button primary" disabled={!aiPrompt().trim() || !model() || !!busy()} onClick={() => void aiEdit()}>
+                    <IconSparkle /> Edit photo
                   </button>
-                  <button class="button ghost" disabled={!aiPrompt().trim() || !imageModel() || !!busy()} onClick={() => void aiImage("generate")}>
-                    Create new image
-                  </button>
+                  <Show when={remover()}>
+                    <button class="button ghost" disabled={!!busy()} onClick={() => void removeBackground()}>
+                      Remove background
+                    </button>
+                  </Show>
                 </div>
+                <MediaModel label="Model" use="edit" models={usable()} />
               </Show>
             </section>
           </Show>

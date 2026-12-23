@@ -19,10 +19,11 @@ import {
   waveform,
 } from "../../lib/audioops"
 import { download } from "../../lib/canvas"
-import { mediaModels, speak, transcribe, VOICES } from "../../lib/media-ai"
+import { loadListeners, loadVoices, speak, transcribe } from "../../lib/media-ai"
+import { reason } from "../../lib/openrouter"
 import { paidModels } from "../../lib/providers"
 import { settings } from "../../lib/store"
-import { errorMessage } from "../../lib/providers"
+import { Choice, MediaModel, useMediaModel } from "./controls"
 import { IconMenu, IconMic, IconPause, IconPlay, IconRedo, IconScissors, IconUndo } from "../icons"
 
 const SAVE_KEY = "audio:last"
@@ -53,21 +54,28 @@ export default function AudioEditor(props: { onMenu: () => void }) {
   const [busy, setBusy] = createSignal<string>()
   const [transcript, setTranscript] = createSignal<string>()
   const [ttsText, setTtsText] = createSignal("")
-  const [voice, setVoice] = createSignal("alloy")
-  // Reloads when paid models are unlocked or locked on this device.
-  const [models] = createResource(() => String(paidModels(settings)), () => mediaModels())
-  const [ttsModel, setTtsModel] = createSignal("")
-  const [sttModel, setSttModel] = createSignal("")
+  const [voice, setVoice] = createSignal("")
+  const [speed, setSpeed] = createSignal(1)
+  const [directions, setDirections] = createSignal("")
+  // Reload when paid models are unlocked or locked on this device.
+  const paid = () => String(paidModels(settings))
+  const [voices] = createResource(paid, loadVoices)
+  const [listeners] = createResource(paid, loadListeners)
+  const speakers = () => (voices.error ? [] : (voices() ?? []))
+  const hearing = () => (listeners.error ? [] : (listeners() ?? []))
+  const speaker = useMediaModel("voice", speakers, (l) => l[0])
+  const listener = useMediaModel("listen", hearing, (l) => l[0])
+  let controller: AbortController | undefined
   let canvas!: HTMLCanvasElement
   let picker!: HTMLInputElement
   let adder!: HTMLInputElement
   let source: AudioBufferSourceNode | undefined
   let frame = 0
 
+  // Each voice model has voices of its own.
   createEffect(() => {
-    const m = models()
-    if (m && !m.speech.includes(ttsModel())) setTtsModel(m.speech[0] ?? "")
-    if (m && !m.transcription.includes(sttModel())) setSttModel(m.transcription[0] ?? "")
+    const list = speaker()?.voices ?? []
+    if (!list.includes(voice())) setVoice(list[0] ?? "")
   })
 
   onMount(async () => {
@@ -80,6 +88,7 @@ export default function AudioEditor(props: { onMenu: () => void }) {
   onCleanup(() => {
     stop()
     recording()?.stop()
+    controller?.abort()
   })
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -245,33 +254,43 @@ export default function AudioEditor(props: { onMenu: () => void }) {
     return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * clipLength(clip()!))
   }
 
-  async function runTranscribe() {
-    const c = clip()
-    if (!c) return
-    setBusy("Transcribing…")
+  async function withAI(label: string, work: (signal: AbortSignal) => Promise<void>) {
+    controller = new AbortController()
+    const { signal } = controller
+    setBusy(label)
     setError(undefined)
     try {
-      const [a, b] = sel() ?? [0, clipLength(c)]
-      const part = trim(toMono(c), a, b)
-      setTranscript(await transcribe(new Blob([encodeWav(part) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), sttModel()))
+      await work(signal)
     } catch (e) {
-      setError(errorMessage(e))
+      if (!signal.aborted) setError(reason(e))
     } finally {
+      controller = undefined
       setBusy(undefined)
     }
   }
 
-  async function runSpeak(mode: "replace" | "append") {
-    setBusy("Making speech…")
-    setError(undefined)
-    try {
-      await load(await speak(ttsText(), ttsModel(), voice()), "speech", mode)
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setBusy(undefined)
-    }
-  }
+  const runTranscribe = () =>
+    withAI("Transcribing…", async (signal) => {
+      const c = clip()!
+      const [a, b] = sel() ?? [0, clipLength(c)]
+      const text = await transcribe(
+        trim(c, a, b),
+        listener()!,
+        // Shown as it goes, so a long recording isn't a long wait and nothing's lost if one part fails.
+        (soFar, part, parts) => {
+          setTranscript(soFar)
+          if (part < parts) setBusy(`Transcribing… part ${part + 1} of ${parts}`)
+        },
+        signal,
+      )
+      if (!text) setError("No speech was heard in that recording.")
+    })
+
+  const runSpeak = (mode: "replace" | "append") =>
+    withAI("Making speech…", async (signal) => {
+      const parts = await speak(ttsText().trim(), speaker()!, { voice: voice(), speed: speed(), directions: directions() }, signal)
+      for (const [i, part] of parts.entries()) await load(part, "speech", i ? "append" : mode)
+    })
 
   const selLabel = () => {
     const c = clip()
@@ -425,59 +444,79 @@ export default function AudioEditor(props: { onMenu: () => void }) {
           </div>
         </Show>
         <section class="ai-box">
-          <h3>AI audio</h3>
-          <Show when={models()} fallback={<p class="muted small-text">Loading audio models…</p>}>
-              {(m) => (
-                <>
-                  <div class="ai-row">
-                    <select class="text-input" value={sttModel()} onChange={(e) => setSttModel(e.currentTarget.value)} aria-label="Transcription model">
-                      <For each={m().transcription} fallback={<option value="">No transcription models</option>}>
-                        {(id) => <option value={id}>{id}</option>}
-                      </For>
-                    </select>
-                    <button class="button ghost" disabled={!clip() || !sttModel() || !!busy()} onClick={() => void runTranscribe()}>
-                      Transcribe {sel() ? "selection" : ""}
-                    </button>
-                  </div>
-                  <Show when={transcript()}>
-                    <div class="transcript">
-                      <p>{transcript()}</p>
-                      <button class="code-action" onClick={() => navigator.clipboard.writeText(transcript()!)}>
-                        Copy
-                      </button>
-                    </div>
-                  </Show>
-                  <Show
-                    when={m().speech.length}
-                    fallback={<p class="muted small-text">AI voices use OpenRouter's voice models, which are paid. Unlock paid models in Settings → AI (passcode), with credit on the OpenRouter account.</p>}
-                  >
-                  <textarea class="text-input" rows={3} placeholder="Type something for an AI voice to say…" value={ttsText()} onInput={(e) => setTtsText(e.currentTarget.value)} />
-                  <div class="ai-row">
-                    <select class="text-input" value={ttsModel()} onChange={(e) => setTtsModel(e.currentTarget.value)} aria-label="Voice model">
-                      <For each={m().speech}>
-                        {(id) => <option value={id}>{id}</option>}
-                      </For>
-                    </select>
-                    <select class="text-input voice-select" value={voice()} onChange={(e) => setVoice(e.currentTarget.value)} aria-label="Voice">
-                      <For each={VOICES}>{(v) => <option value={v}>{v}</option>}</For>
-                    </select>
-                  </div>
-                  <div class="ai-row">
-                    <button class="button ghost" disabled={!ttsText().trim() || !ttsModel() || !!busy()} onClick={() => void runSpeak("replace")}>
-                      Make speech
-                    </button>
-                    <Show when={clip()}>
-                      <button class="button ghost" disabled={!ttsText().trim() || !ttsModel() || !!busy()} onClick={() => void runSpeak("append")}>
-                        Add speech to end
-                      </button>
-                    </Show>
-                  </div>
-                  </Show>
-                </>
-              )}
-          </Show>
+          <h3>Speech to text</h3>
           <Show when={busy()}>
-            <p class="small-text shimmer">{busy()}</p>
+            <div class="ai-row">
+              <span class="small-text shimmer">{busy()}</span>
+              <Show when={controller}>
+                <button class="button ghost small-button" onClick={() => controller?.abort()}>
+                  Stop
+                </button>
+              </Show>
+            </div>
+          </Show>
+          <Show when={hearing().length} fallback={<p class="muted small-text">{listeners.loading ? "Loading…" : "Nothing can transcribe right now. Check your connection and reopen this screen."}</p>}>
+            <div class="ai-row">
+              <button class="button ghost" disabled={!clip() || !listener() || !!busy()} onClick={() => void runTranscribe()}>
+                Transcribe {sel() ? "selection" : ""}
+              </button>
+              <span class="small-text muted">{clip() ? "Turns speech into text. Long recordings are done in parts." : "Open or record something to turn its speech into text."}</span>
+            </div>
+            <MediaModel label="Listens with" use="listen" models={hearing()} />
+          </Show>
+          <Show when={transcript()}>
+            <div class="transcript">
+              <p>{transcript()}</p>
+              <div class="ai-row">
+                <button class="button ghost small-button" onClick={() => void navigator.clipboard.writeText(transcript()!)}>
+                  Copy
+                </button>
+                <button class="button ghost small-button" onClick={() => download(`${name()}.txt`, transcript()!)}>
+                  Download
+                </button>
+              </div>
+            </div>
+          </Show>
+        </section>
+        <section class="ai-box">
+          <h3>Text to speech</h3>
+          <Show when={speakers().length} fallback={<p class="muted small-text">{voices.loading ? "Loading…" : "No voices are available right now. Unlock paid models in Settings → AI for more."}</p>}>
+            <textarea class="text-input" rows={3} placeholder="Type something for an AI voice to say…" aria-label="Text to say" value={ttsText()} onInput={(e) => setTtsText(e.currentTarget.value)} />
+            <div class="ai-row">
+              <button class="button primary" disabled={!ttsText().trim() || !speaker() || !!busy()} onClick={() => void runSpeak("replace")}>
+                Make speech
+              </button>
+              <Show when={clip()}>
+                <button class="button ghost" disabled={!ttsText().trim() || !speaker() || !!busy()} onClick={() => void runSpeak("append")}>
+                  Add to end
+                </button>
+              </Show>
+              <span class="small-text muted">{speaker()?.free ? "Free" : "Paid"}</span>
+            </div>
+            <MediaModel label="Voice model" use="voice" models={speakers()} />
+            <Show when={speaker()?.voices.length}>
+              <label class="choice">
+                <span class="choice-label">Voice</span>
+                <select class="text-input" value={voice()} onChange={(e) => setVoice(e.currentTarget.value)}>
+                  <For each={speaker()!.voices}>
+                    {(v) => (
+                      <option value={v} selected={v === voice()}>
+                        {v}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
+            <Show when={speaker()?.speed}>
+              {(r) => <Choice label="Speed" value={speed()} options={[0.75, 1, 1.25, 1.5].filter((v) => v >= r()[0] && v <= r()[1]).map((v) => ({ value: v, label: `${v}×` }))} onChange={(v) => setSpeed(v ?? 1)} />}
+            </Show>
+            <Show when={speaker()?.directions}>
+              <label class="choice">
+                <span class="choice-label">How to say it</span>
+                <input class="text-input" placeholder="e.g. warm and slow, like a bedtime story" value={directions()} onInput={(e) => setDirections(e.currentTarget.value)} />
+              </label>
+            </Show>
           </Show>
         </section>
       </div>

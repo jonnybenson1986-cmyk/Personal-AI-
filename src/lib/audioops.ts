@@ -191,3 +191,47 @@ export function formatTime(seconds: number) {
   const s = seconds - m * 60
   return `${m}:${s.toFixed(2).padStart(5, "0")}`
 }
+
+const SPEECH_RATE = 16_000
+
+/** One channel at 16 kHz, which is all speech recognition uses: about a tenth the size of a recording. */
+export function forSpeech(c: Clip): Clip {
+  const mono = toMono(c).channels[0] ?? new Float32Array(0)
+  if (c.rate <= SPEECH_RATE) return { rate: c.rate, channels: [mono] }
+  const step = c.rate / SPEECH_RATE
+  const out = new Float32Array(Math.floor(mono.length / step))
+  for (let i = 0; i < out.length; i++) {
+    // Averages each stretch rather than skipping through it, which would add noise.
+    const from = Math.floor(i * step)
+    const to = Math.max(from + 1, Math.floor((i + 1) * step))
+    let sum = 0
+    for (let j = from; j < to; j++) sum += mono[j]
+    out[i] = sum / (to - from)
+  }
+  return { rate: SPEECH_RATE, channels: [out] }
+}
+
+/** A recording ready to transcribe: in pieces of up to `most` seconds, cut at the quietest nearby moment. */
+export function speechChunks(c: Clip, most = 120, look = 12): Clip[] {
+  const s = forSpeech(c)
+  const data = s.channels[0]
+  const max = most * s.rate
+  const window = Math.round(s.rate * 0.2)
+  const out: Clip[] = []
+  let at = 0
+  while (data.length - at > max) {
+    let best = at + max
+    let quiet = Infinity
+    for (let i = at + max - window; i > at + max - look * s.rate; i -= window) {
+      let sum = 0
+      for (let j = i; j < i + window; j++) sum += data[j] * data[j]
+      if (sum < quiet) {
+        quiet = sum
+        best = i + (window >> 1)
+      }
+    }
+    out.push({ rate: s.rate, channels: [data.slice(at, best)] })
+    at = best
+  }
+  return [...out, { rate: s.rate, channels: [data.slice(at)] }]
+}

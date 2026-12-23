@@ -236,3 +236,38 @@ export function turnGeometry(g: { rotate: number; flipH: boolean; flipV: boolean
   if (turn === "flipV") return { ...g, flipV: !g.flipV }
   return { rotate: (g.rotate + (turn === "right" ? 90 : 270)) % 360, flipH: g.flipV, flipV: g.flipH }
 }
+
+/**
+ * Puts an AI's version of a picture into the original only where the mask is painted, easing
+ * from one to the other at the edge, so everything outside it stays exactly as it was.
+ * `mask` is RGBA (its alpha is what counts), blurred beforehand; all three are the same size.
+ */
+export function blendMasked(base: Uint8ClampedArray, edit: Uint8ClampedArray, mask: Uint8ClampedArray) {
+  const out = new Uint8ClampedArray(base)
+  for (let i = 0; i < out.length; i += 4) {
+    const m = mask[i + 3] / 255
+    if (!m) continue
+    for (let c = 0; c < 4; c++) out[i + c] = base[i + c] + (edit[i + c] - base[i + c]) * m
+  }
+  return out
+}
+
+/** Whether two pictures have the same shape, near enough to line one up over the other. */
+export const sameShape = (a: { width: number; height: number }, b: { width: number; height: number }) => Math.abs(a.width / a.height / (b.width / b.height) - 1) < 0.04
+
+/** Brings back crisp edges after enlarging: adds some of the difference from a slightly blurred copy. */
+export function sharpen(data: Uint8ClampedArray, w: number, h: number, amount = 0.6, radius = 1) {
+  const soft = boxBlur(data, w, h, radius)
+  const out = new Uint8ClampedArray(data)
+  for (let i = 0; i < out.length; i += 4) for (let c = 0; c < 3; c++) out[i + c] = data[i + c] + (data[i + c] - soft[i + c]) * amount
+  return out
+}
+
+/** The largest canvas side and area that phones can still draw. */
+const MAX_SIDE = 8192
+const MAX_AREA = 40_000_000
+/** The size a picture can be enlarged to, up to `times` as large. */
+export function enlargedSize(width: number, height: number, times: number) {
+  const k = Math.max(1, Math.min(times, MAX_SIDE / Math.max(width, height), Math.sqrt(MAX_AREA / (width * height))))
+  return { width: Math.round(width * k), height: Math.round(height * k) }
+}

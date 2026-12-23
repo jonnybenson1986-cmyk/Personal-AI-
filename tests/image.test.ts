@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { applyColor, applyVignette, aspectCrop, boxBlur, clampCrop, NEUTRAL, outputSize, parseAdjust } from "../src/lib/imageops.ts"
+import { applyColor, applyVignette, aspectCrop, blendMasked, boxBlur, clampCrop, enlargedSize, NEUTRAL, outputSize, parseAdjust, sameShape, sharpen } from "../src/lib/imageops.ts"
 
 const px = (...rgb: number[]) => Uint8ClampedArray.from(rgb.flatMap((v, i) => (i % 3 === 2 ? [v, 255] : [v])))
 const run = (data: Uint8ClampedArray, patch = {}) => (applyColor(data, { ...NEUTRAL, ...patch }), Array.from(data))
@@ -75,4 +75,26 @@ test("turning and flipping carry the crop and drawings along", async () => {
   assert.deepEqual(turnGeometry({ rotate: 0, flipH: true, flipV: false }, "right"), { rotate: 90, flipH: false, flipV: true })
   assert.deepEqual(turnGeometry({ rotate: 270, flipH: false, flipV: false }, "right"), { rotate: 0, flipH: false, flipV: false })
   assert.deepEqual(turnGeometry({ rotate: 90, flipH: false, flipV: false }, "flipV"), { rotate: 90, flipH: false, flipV: true })
+})
+
+test("a retouched area is blended in, and nothing outside it changes", () => {
+  const base = px(10, 10, 10, 20, 20, 20, 30, 30, 30)
+  const edit = px(110, 110, 110, 220, 220, 220, 230, 230, 230)
+  const mask = Uint8ClampedArray.from([0, 0, 0, 255, 0, 0, 0, 127.5, 0, 0, 0, 0])
+  const out = Array.from(blendMasked(base, edit, mask))
+  assert.deepEqual(out.slice(0, 4), [110, 110, 110, 255])
+  assert.ok(Math.abs(out[4] - 120) <= 1)
+  assert.deepEqual(out.slice(8), [30, 30, 30, 255])
+  assert.deepEqual(Array.from(base.slice(0, 3)), [10, 10, 10]) // the original isn't touched
+  assert.ok(sameShape({ width: 1024, height: 768 }, { width: 4000, height: 3000 }))
+  assert.ok(!sameShape({ width: 1024, height: 1024 }, { width: 4000, height: 3000 }))
+})
+
+test("enlarging stays within what devices can draw, and sharpening leaves flat areas alone", () => {
+  assert.deepEqual(enlargedSize(1000, 500, 2), { width: 2000, height: 1000 })
+  const big = enlargedSize(6000, 4000, 4)
+  assert.ok(big.width * big.height <= 40_100_000 && big.width >= 6000)
+  assert.deepEqual(enlargedSize(9000, 6000, 2), { width: 9000, height: 6000 })
+  const flat = px(...Array(27).fill(90))
+  assert.deepEqual(Array.from(sharpen(flat, 3, 3)), Array.from(flat))
 })

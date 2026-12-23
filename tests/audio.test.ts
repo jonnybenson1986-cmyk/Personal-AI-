@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { append, changeSpeed, clipLength, cut, encodeWav, fade, formatTime, gain, insertSilence, normalize, peak, reverse, toMono, trim, waveform, type Clip } from "../src/lib/audioops.ts"
+import { append, changeSpeed, clipLength, cut, encodeWav, fade, formatTime, forSpeech, gain, insertSilence, normalize, peak, reverse, speechChunks, toMono, trim, waveform, type Clip } from "../src/lib/audioops.ts"
 
 const clip = (...values: number[]): Clip => ({ rate: 4, channels: [Float32Array.from(values)] })
 const arr = (c: Clip, ch = 0) => Array.from(c.channels[ch], (x) => Math.round(x * 1000) / 1000)
@@ -54,4 +54,23 @@ test("waveform columns and time labels", () => {
   assert.deepEqual(waveform(clip(-0.5, 0.5, 0.2, -0.1), 2).map((p) => p.map((x) => Math.round(x * 100) / 100)), [[-0.5, 0.5], [-0.1, 0.2]])
   assert.equal(formatTime(75.5), "1:15.50")
   assert.equal(formatTime(3.25), "0:03.25")
+})
+
+test("recordings are made small for transcribing: one channel at 16 kHz", () => {
+  const stereo: Clip = { rate: 48_000, channels: [new Float32Array(48_000).fill(0.5), new Float32Array(48_000).fill(0.1)] }
+  const s = forSpeech(stereo)
+  assert.deepEqual([s.rate, s.channels.length, s.channels[0].length], [16_000, 1, 16_000])
+  assert.ok(Math.abs(s.channels[0][100] - 0.3) < 1e-6)
+  assert.equal(forSpeech({ rate: 8_000, channels: [new Float32Array(10)] }).rate, 8_000)
+})
+
+test("long recordings are cut at a quiet moment, and every sample is kept", () => {
+  const rate = 1_000
+  const data = new Float32Array(25 * rate).fill(0.5)
+  data.fill(0, 8.6 * rate, 9.2 * rate) // a pause just before the 10 second mark
+  const chunks = speechChunks({ rate, channels: [data] }, 10, 3)
+  assert.equal(chunks.reduce((n, c) => n + clipLength(c), 0), data.length)
+  assert.ok(chunks.every((c) => clipLength(c) <= 10 * rate))
+  assert.ok(clipLength(chunks[0]) > 8.6 * rate && clipLength(chunks[0]) < 9.2 * rate)
+  assert.equal(speechChunks({ rate, channels: [data.slice(0, 500)] }).length, 1)
 })
