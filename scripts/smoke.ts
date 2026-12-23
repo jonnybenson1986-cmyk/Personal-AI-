@@ -61,6 +61,27 @@ await check("Free models", async () => {
   return `${free} free models`
 })
 
+await check("Media models", async () => {
+  const count = async (path: string) => (await getJson(`/api/openrouter/v1${path}`)).data.length
+  const [images, videos, voices, listeners] = await Promise.all(["/images/models", "/videos/models", "/audio/speech/models", "/audio/transcriptions/models"].map(count))
+  if (!images || !videos || !voices || !listeners) throw new Error("a list came back empty")
+  return `${images} picture, ${videos} video, ${voices} voice and ${listeners} transcription models`
+})
+
+await check("Paid extras refused", async () => {
+  // Refused by the site before anything reaches OpenRouter, so this never costs anything.
+  const tries: [string, unknown][] = [
+    ["/chat/completions", { model: "openrouter/free", messages: [{ role: "user", content: "hi" }], tools: [{ type: "openrouter:web_search" }] }],
+    ["/images", { model: "openai/gpt-image-2", prompt: "a cat" }],
+    ["/videos", { model: "google/veo-3.1", prompt: "a cat" }],
+  ]
+  for (const [path, body] of tries) {
+    const res = await fetch(`${site}/api/openrouter/v1${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    if (res.status !== 403) throw new Error(`${path} answered ${res.status}, not 403`)
+  }
+  return "web search, pictures and videos need unlocking"
+})
+
 await check("Background reply", async () => {
   const job = await runJob({ provider: "openrouter", model: "openrouter/free", messages: [{ role: "user", content: "Reply with exactly these two words: smoke OK" }] })
   if (!job.text.trim()) throw new Error("empty reply")

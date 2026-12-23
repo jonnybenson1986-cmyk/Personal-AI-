@@ -14,6 +14,7 @@
     "dev:site": "netlify dev"
   },
   "dependencies": {
+    "@babel/parser": "7.29.9",
     "@codemirror/autocomplete": "6.20.3",
     "@codemirror/commands": "6.11.1",
     "@codemirror/lang-css": "6.3.1",

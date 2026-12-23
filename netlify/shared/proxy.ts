@@ -13,6 +13,13 @@ export interface Upstream {
   /** Request headers copied from the browser to the upstream. */
   forward: string[]
   keyEnv: string
+  /**
+   * Paths that read or start work belonging to the key's own account (media jobs and their
+   * results): only for the user's own key, or the site's key on an unlocked device.
+   */
+  owner?: RegExp[]
+  /** JSON answers that can take longer than Netlify waits for a response to start (see `patient`). */
+  slow?: RegExp[]
 }
 
 /** What the SDK sends when the app has no key of its own and relies on the server's. */
@@ -50,6 +57,21 @@ export interface Refusal {
 export const MAX_BODY_BYTES = 8 * 1024 * 1024
 
 /**
+ * Extras OpenRouter bills for even when the model is free: plugins and its own server tools
+ * (web search and the like), and PDFs, which it reads with a paid engine. The app's own tools
+ * are plain functions, which cost nothing.
+ */
+export function billedExtra(request: Record<string, unknown>): string | undefined {
+  if (request.plugins !== undefined || request.web_search_options !== undefined || request.preset !== undefined) return "The site's key can't use paid plugins."
+  if (request.tools !== undefined && (!Array.isArray(request.tools) || request.tools.some((t) => (t as { type?: unknown } | null)?.type !== "function")))
+    return "The site's key can't use paid tools."
+  const messages = Array.isArray(request.messages) ? (request.messages as { content?: unknown }[]) : []
+  if (messages.some((m) => Array.isArray(m?.content) && m.content.some((p: { type?: unknown } | null) => p?.type === "file")))
+    return "The site's key can't read attached documents, because that's a paid feature."
+  return undefined
+}
+
+/**
  * Why a request may not use the site's key, if it may not. Malformed JSON is the caller's
  * error (400); a valid request for a paid model or plugin is refused (403).
  */
@@ -64,9 +86,8 @@ export function paidFeature(body: ArrayBuffer): Refusal | undefined {
   if (!isFreeModel(request.model)) return { status: 403, message: "The site's key only works with free models." }
   if (request.models !== undefined && (!Array.isArray(request.models) || !request.models.every(isFreeModel)))
     return { status: 403, message: "The site's key only works with free models." }
-  // Plugins such as web search are billed even on free models.
-  if (request.plugins !== undefined) return { status: 403, message: "The site's key can't use paid plugins." }
-  return undefined
+  const extra = billedExtra(request)
+  return extra ? { status: 403, message: extra } : undefined
 }
 
 function userKey(req: Request) {
@@ -90,6 +111,7 @@ export async function proxy(req: Request, upstream: Upstream, env: (name: string
   if (!key && !upstream.open.some((rule) => rule.test(path))) {
     key = env(upstream.keyEnv)
     if (!key) return json(401, { error: { message: "Add your free OpenRouter key in Settings to start chatting." } })
+    if (!unlocked && upstream.owner?.some((rule) => rule.test(path))) return json(403, { error: { message: "This needs paid models unlocked on this device (Settings → AI)." } })
     const refused = !unlocked && body && paidFeature(body)
     if (refused) return json(refused.status, { error: { message: refused.message } })
   }
@@ -101,25 +123,122 @@ export async function proxy(req: Request, upstream: Upstream, env: (name: string
     if (value) headers.set(name, value)
   }
 
-  const res = await fetch(upstream.origin + path + url.search, { method: req.method, headers, body, signal: req.signal })
+  const image = path.match(IMAGE_CONTENT)
+  if (image) return imageContent(`${upstream.origin}/v1/images/jobs/${image[1]}`, Number(url.searchParams.get("index")) || 0, headers, req.signal)
 
+  const send = fetch(upstream.origin + path + url.search, { method: req.method, headers, body, signal: req.signal })
+  if (upstream.slow?.some((rule) => rule.test(path))) return patient(send)
+  return passOn(await send)
+}
+
+/** The upstream answer with only the headers the app needs. */
+function passOn(res: Response) {
   // fetch has already decoded the body, so content-encoding/length must not be passed on.
   const out = new Headers({ "cache-control": "no-store" })
   for (const name of RESPONSE_HEADERS) {
     const value = res.headers.get(name)
     if (value) out.set(name, value)
   }
+  // A download that wasn't compressed keeps its size, so the app can show progress.
+  const length = res.headers.get("content-length")
+  if (length && !res.headers.get("content-encoding") && /^(video|image|audio)\//.test(res.headers.get("content-type") ?? "")) out.set("content-length", length)
   return new Response(res.body, { status: res.status, headers: out })
+}
+
+/**
+ * Netlify gives up on an edge function that hasn't started answering within 40 seconds, and an
+ * image can take longer than that. If the answer is slow, this starts a 200 response and keeps
+ * it open with spaces (which JSON allows before the value) until the answer arrives. A failure
+ * by then can't change the status, so it's in the body: {error: {message, status}}.
+ */
+export async function patient(send: Promise<Response>, waitMs = 20_000, beatMs = 5_000) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const waited = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), waitMs)
+  })
+  const early = await Promise.race([send, waited]).finally(() => clearTimeout(timer))
+  if (early) return passOn(early)
+  const encoder = new TextEncoder()
+  let open = true
+  const stream = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const put = (bytes: Uint8Array) => open && c.enqueue(bytes)
+      const beat = setInterval(() => put(encoder.encode(" ")), beatMs)
+      try {
+        const res = await send
+        if (res.ok && res.body) {
+          clearInterval(beat)
+          for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) put(chunk)
+        } else {
+          const text = await res.text().catch(() => "")
+          let message = text.slice(0, 500) || `Request failed (${res.status})`
+          try {
+            message = JSON.parse(text)?.error?.message ?? message
+          } catch {
+            // Not JSON: keep the text.
+          }
+          put(encoder.encode(JSON.stringify({ error: { message, status: res.status } })))
+        }
+      } catch {
+        put(encoder.encode(JSON.stringify({ error: { message: "The connection to OpenRouter was lost.", status: 502 } })))
+      } finally {
+        clearInterval(beat)
+        if (open) c.close()
+        open = false
+      }
+    },
+    cancel() {
+      open = false
+    },
+  })
+  return new Response(stream, { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } })
+}
+
+const IMAGE_CONTENT = /^\/v1\/images\/jobs\/([\w-]{4,200})\/content$/
+
+/** Where OpenRouter keeps generated pictures; nothing else is fetched for the app. */
+const mediaHost = (href: string) => {
+  const u = new URL(href)
+  return u.protocol === "https:" && (u.hostname === "openrouter.ai" || u.hostname.endsWith(".openrouter.ai") || u.hostname === "storage.googleapis.com")
+}
+
+/**
+ * A finished image job's picture. OpenRouter only gives out a signed link on another site,
+ * which a page can't read into the editor, so it's downloaded here and passed on.
+ */
+async function imageContent(jobUrl: string, index: number, headers: Headers, signal: AbortSignal) {
+  const job = await fetch(jobUrl, { headers, signal })
+  if (!job.ok) return passOn(job)
+  const body = (await job.json().catch(() => ({}))) as { urls?: unknown[] }
+  const link = body.urls?.[index]
+  if (typeof link !== "string") return json(404, { error: { message: "That picture isn't ready, or is no longer available." } })
+  try {
+    if (!mediaHost(link)) throw new Error("unexpected host")
+  } catch {
+    return json(502, { error: { message: "The picture is stored somewhere the site doesn't recognise." } })
+  }
+  // No key: the link is signed, and may be on another host.
+  return passOn(await fetch(link, { signal }))
 }
 
 export const openrouter: Upstream = {
   prefix: "/api/openrouter",
   origin: "https://openrouter.ai/api",
   allow: {
-    GET: [/^\/v1\/models$/],
-    POST: [/^\/v1\/chat\/completions$/],
+    GET: [
+      /^\/v1\/models$/,
+      /^\/v1\/(images|videos)\/models$/,
+      /^\/v1\/images\/models\/[\w.~-]+\/[\w.:~-]+\/endpoints$/,
+      /^\/v1\/audio\/(speech|transcriptions)\/models$/,
+      /^\/v1\/images\/jobs\/[\w-]{4,200}(\/content)?$/,
+      /^\/v1\/videos\/[\w-]{4,200}(\/content)?$/,
+    ],
+    POST: [/^\/v1\/chat\/completions$/, /^\/v1\/images(\/jobs)?$/, /^\/v1\/videos$/, /^\/v1\/audio\/(speech|transcriptions)$/],
   },
-  open: [/^\/v1\/models$/],
+  open: [/^\/v1\/models$/, /^\/v1\/images\/models\/.+\/endpoints$/, /^\/v1\/(images|videos)\/models$/, /^\/v1\/audio\/(speech|transcriptions)\/models$/],
+  // Anyone could otherwise read the site account's pictures and videos, given a job's id.
+  owner: [/^\/v1\/images\/jobs/, /^\/v1\/videos/],
+  slow: [/^\/v1\/images$/, /^\/v1\/audio\/transcriptions$/],
   forward: ["content-type", "accept"],
   keyEnv: "OPENROUTER_API_KEY",
 }

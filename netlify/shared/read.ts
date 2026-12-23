@@ -26,8 +26,10 @@ export function allowedUrl(input: string | null): URL | undefined {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
   if (url.username || url.password) return undefined
-  const host = url.hostname.toLowerCase()
+  const host = url.hostname.toLowerCase().replace(/\.$/, "")
   if (!host.includes(".") || host.startsWith("[")) return undefined
+  // Public pages are on the standard ports; others are usually something internal.
+  if (url.port) return undefined
   if (/^(localhost|.*\.(localhost|local|internal|lan|home|corp))$/.test(host)) return undefined
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return undefined
   return url
