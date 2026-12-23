@@ -1,10 +1,8 @@
 import { createEffect, createMemo, createResource, createSignal, For, onMount, Show, untrack } from "solid-js"
 import { setCanvas } from "../../lib/canvas"
-import { parseFileChanges } from "../../lib/changes"
-import { aiBusy, applyReply, askAI, clearChat, resumeCodeAI, stopAI } from "../../lib/codeai"
+import { aiBusy, askAI, checkWorkingCopy, clearChat, resumeCodeAI, stopAI, togglePin } from "../../lib/codeai"
 import { diffStats } from "../../lib/diff"
 import { branchName, parseRepo } from "../../lib/github"
-import { renderMarkdown } from "../../lib/markdown"
 import { settings, updateSettings } from "../../lib/store"
 import { type Line, run } from "../../lib/terminal"
 import {
@@ -23,8 +21,13 @@ import {
   writeFile,
   ws,
 } from "../../lib/workspace"
-import { IconBot, IconFile, IconFolder, IconGitHub, IconMenu, IconSend, IconStop, IconX } from "../icons"
+import type { Problem } from "../../lib/verify"
+import { DiffView } from "../DiffView"
+import { IconBot, IconFile, IconFolder, IconGitHub, IconMenu, IconPlus, IconSend, IconStop, IconX } from "../icons"
+import { Markdown } from "../Markdown"
+import { ModelPicker } from "../ModelPicker"
 import { Editor } from "./Editor"
+import { TurnReview } from "./TurnReview"
 
 type Tab = "files" | "editor" | "ai" | "terminal"
 
@@ -190,6 +193,15 @@ function EditorPane() {
     const o = original()
     return original.loading || o === undefined ? undefined : (o ?? "")
   }
+  const [diff, setDiff] = createSignal(false)
+  const [problems, setProblems] = createSignal<Problem[]>()
+  // A check is about the text at the time, so typing or switching file clears it.
+  createEffect(() => {
+    void ws.open
+    void text()
+    setProblems(undefined)
+  })
+  const changed = () => !!ws.open && ws.open in ws.changes
   const stats = createMemo(() => (ws.open && ws.open in ws.changes && !original.loading ? diffStats(original() ?? undefined, ws.changes[ws.open] ?? undefined) : undefined))
   return (
     <div class="code-editor">
@@ -210,14 +222,43 @@ function EditorPane() {
                   Preview
                 </button>
               </Show>
-              <Show when={path() in ws.changes}>
+              <Show when={changed()}>
+                <button class="code-action" aria-pressed={diff()} onClick={() => setDiff(!diff())}>
+                  {diff() ? "Edit" : "Diff"}
+                </button>
+                <button class="code-action" title="Look for syntax errors and missing imports in your changes" onClick={() => void checkWorkingCopy().then(setProblems)}>
+                  Check
+                </button>
                 <button class="code-action" onClick={() => update((s) => void delete s.changes[path()])}>
                   Undo changes
                 </button>
               </Show>
             </div>
+            <Show when={problems()}>
+              {(list) => (
+                <div class={`check-result ${list().length ? "bad" : "ok"}`} role="status">
+                  <Show when={list().length} fallback="No problems found in your changes.">
+                    <For each={list()}>
+                      {(p) => (
+                        <div class="small-text">
+                          <code>
+                            {p.path}
+                            {p.line ? `:${p.line}` : ""}
+                          </code>{" "}
+                          {p.message}
+                        </div>
+                      )}
+                    </For>
+                  </Show>
+                </div>
+              )}
+            </Show>
             <Show when={text() !== undefined} fallback={<div class="code-empty muted">Loading…</div>}>
-              <Editor path={path()} text={text()!} onChange={(t) => void writeFile(path(), t)} />
+              <Show when={diff() && changed()} fallback={<Editor path={path()} text={text()!} onChange={(t) => void writeFile(path(), t)} />}>
+                <div class="editor diff-pane">
+                  <DiffView before={original() ?? undefined} after={text()} />
+                </div>
+              </Show>
             </Show>
           </>
         )}
@@ -229,8 +270,9 @@ function EditorPane() {
 function AiPane(props: { onShowFile: () => void }) {
   const [input, setInput] = createSignal("")
   let list!: HTMLDivElement
+  const [adding, setAdding] = createSignal(false)
   createEffect(() => {
-    ws.chat.map((t) => t.reply.length)
+    ws.chat.map((t) => t.reply.length + (t.rounds?.length ?? 0))
     queueMicrotask(() => list && (list.scrollTop = list.scrollHeight))
   })
   const send = () => {
@@ -249,45 +291,44 @@ function AiPane(props: { onShowFile: () => void }) {
         </Show>
         <Show when={!ws.chat.length}>
           <div class="code-empty muted">
-            Ask for a change, like "add a dark mode toggle" or "fix the bug in src/app.js". The AI sees the file list, the open file, your edits and any file you name.
+            Ask for a change, like "add a dark mode toggle" or "fix the bug in src/app.js". The AI sees the open file, your edits, files you name or add, and what they import. Its files are checked, and fixed if they
+            don't parse, before you apply them.
           </div>
         </Show>
         <For each={ws.chat}>
-          {(t) => {
-            const files = createMemo(() => (t.status === "done" ? parseFileChanges(t.reply) : []))
-            return (
-              <div class="code-turn">
-                <div class="bubble">{t.text}</div>
-                <div class="markdown" innerHTML={renderMarkdown(t.reply || (t.status === "streaming" ? "…" : ""))} />
-                <Show when={t.error}>
-                  <div class={t.status === "error" ? "notice error" : "notice"}>{t.error}</div>
-                </Show>
-                <Show when={files().length}>
-                  <div class="apply-row">
-                    <Show
-                      when={!t.applied}
-                      fallback={
-                        <span class="small-text muted">
-                          Applied {files().length} file{files().length === 1 ? "" : "s"}. Review, then commit & push.
-                        </span>
-                      }
-                    >
-                      <button
-                        class="button primary small-button"
-                        onClick={async () => {
-                          await applyReply(t.id)
-                          props.onShowFile()
-                        }}
-                      >
-                        Apply {files().length} file{files().length === 1 ? "" : "s"}
-                      </button>
-                      <span class="small-text muted">{files().map((f) => f.path).join(", ")}</span>
-                    </Show>
-                  </div>
-                </Show>
-              </div>
-            )
-          }}
+          {(t) => (
+            <div class="code-turn">
+              <div class="bubble">{t.text}</div>
+              <Show when={t.read?.length}>
+                <details class="small-text muted ai-read">
+                  <summary>
+                    Read {t.read!.length} file{t.read!.length === 1 ? "" : "s"}
+                  </summary>
+                  {t.read!.join(", ")}
+                </details>
+              </Show>
+              <For each={t.rounds}>
+                {(r) => (
+                  <details class="small-text muted ai-round">
+                    <summary>{r.note}</summary>
+                    <Markdown text={r.reply} />
+                  </details>
+                )}
+              </For>
+              <Show when={t.reply} fallback={<Show when={t.status === "streaming"}><p class="small-text shimmer">{t.rounds?.at(-1)?.kind === "fix" ? "Fixing…" : "Thinking…"}</p></Show>}>
+                <Markdown text={t.reply} />
+              </Show>
+              <Show when={t.error}>
+                <div class={t.status === "error" ? "notice error" : "notice"}>{t.error}</div>
+              </Show>
+              <TurnReview turn={t} onApplied={props.onShowFile} />
+              <Show when={(t.status === "error" || t.status === "stopped") && !aiBusy()}>
+                <button class="button ghost small-button" onClick={() => void askAI(t.text)}>
+                  Try again
+                </button>
+              </Show>
+            </div>
+          )}
         </For>
       </div>
       <form
@@ -297,6 +338,49 @@ function AiPane(props: { onShowFile: () => void }) {
           send()
         }}
       >
+        <div class="ai-context">
+          <For each={ws.pinned}>
+            {(p) => (
+              <button type="button" class="chip on" title={`${p}: always shown to the AI. Tap to remove.`} onClick={() => togglePin(p)}>
+                {p.split("/").pop()} <IconX />
+              </button>
+            )}
+          </For>
+          <Show
+            when={adding()}
+            fallback={
+              <button type="button" class="chip" title="Files the AI should always see" onClick={() => setAdding(true)}>
+                <IconPlus /> Add file
+              </button>
+            }
+          >
+            <input
+              class="text-input"
+              list="repo-files"
+              placeholder="File name"
+              aria-label="File for the AI to always see"
+              ref={(el) => setTimeout(() => el.focus())}
+              onInput={(e) => {
+                const path = e.currentTarget.value
+                if (!workingFiles().includes(path)) return
+                if (!ws.pinned?.includes(path)) togglePin(path)
+                setAdding(false)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault()
+                if (e.key === "Escape") setAdding(false)
+              }}
+              onBlur={() => setAdding(false)}
+            />
+            <datalist id="repo-files">
+              <For each={workingFiles().slice(0, 2000)}>{(p) => <option value={p} />}</For>
+            </datalist>
+          </Show>
+          <span class="spacer" />
+          <label class="small-text muted" title="Send files with syntax errors or missing imports back to the AI, up to twice">
+            <input type="checkbox" checked={settings.codeAutoFix !== false} onChange={(e) => updateSettings({ codeAutoFix: e.currentTarget.checked })} /> Auto-fix
+          </label>
+        </div>
         <textarea
           rows={2}
           placeholder="Ask the AI to change the code…"
@@ -578,6 +662,7 @@ export default function CodeView(props: { onMenu: () => void }) {
         </Show>
         <span class="spacer" />
         <Show when={ws.target}>
+          <ModelPicker single />
           <button class="button primary small-button push-button" onClick={() => setSheet(true)}>
             <span class="long">Commit &amp;</span> push{pending() ? ` (${pending()})` : ""}
           </button>

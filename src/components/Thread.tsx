@@ -1,11 +1,10 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
-import { download, setCanvas } from "../lib/canvas"
 import { catalog } from "../lib/catalog"
 import { isImage } from "../lib/history"
-import { fileExtension, renderMarkdown } from "../lib/markdown"
 import { modelLabel } from "../lib/models"
 import { editAndResend, isStreaming, regenerate } from "../lib/store"
 import { findTool } from "../lib/tools"
+import { Markdown } from "./Markdown"
 import { PushCard } from "./PushCard"
 import type { Conversation, Reply, Turn } from "../lib/types"
 import { IconCheck, IconCopy, IconEdit, IconFile, IconRefresh } from "./icons"
@@ -28,27 +27,6 @@ function CopyButton(props: { text: () => string; label?: string }) {
       </Show>
     </button>
   )
-}
-
-/** Markdown re-rendered at most once per frame while a reply streams in. */
-function Markdown(props: { text: string }) {
-  const [html, setHtml] = createSignal("")
-  let frame = 0
-  createEffect(
-    on(
-      () => props.text,
-      (text) => {
-        if (frame) return
-        frame = requestAnimationFrame(() => {
-          frame = 0
-          setHtml(renderMarkdown(props.text))
-        })
-        if (!text) setHtml("")
-      },
-    ),
-  )
-  onCleanup(() => cancelAnimationFrame(frame))
-  return <div class="markdown" innerHTML={html()} />
 }
 
 function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare: boolean; turn: Turn }) {
@@ -216,21 +194,6 @@ export function Thread(props: { conv: Conversation }) {
       class="thread"
       ref={scroller}
       onScroll={() => (pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80)}
-      onClick={async (e) => {
-        const button = (e.target as HTMLElement).closest(".code-action") as HTMLButtonElement | null
-        if (!button) return
-        const block = button.closest(".code") as HTMLElement
-        const code = block.querySelector("code")?.textContent ?? ""
-        const lang = block.dataset.lang ?? ""
-        const action = button.dataset.action
-        if (action === "preview") setCanvas({ title: props.conv.title, lang, code })
-        if (action === "download") download(block.dataset.path?.split("/").pop() || `code.${fileExtension(lang)}`, code)
-        if (action === "copy") {
-          await navigator.clipboard.writeText(code)
-          button.textContent = "Copied"
-          setTimeout(() => (button.textContent = "Copy"), 1500)
-        }
-      }}
     >
       <div class="thread-inner" ref={inner}>
         <For each={props.conv.turns}>{(turn, i) => <TurnView turn={turn} conv={props.conv} last={i() === props.conv.turns.length - 1} />}</For>

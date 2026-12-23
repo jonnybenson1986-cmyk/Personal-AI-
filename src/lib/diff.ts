@@ -9,15 +9,31 @@ function split(text: string) {
   return lines
 }
 
+/** Beyond this many differing lines the exact shortest diff costs too much memory to be worth finding. */
+const MAX_EDITS = 1500
+
 export function diffLines(before: string, after: string): DiffOp[] {
   const a = split(before)
   const b = split(after)
+  // Most edits leave the start and end of a file alone, so only the middle is compared.
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start++
+  let end = 0
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
+  const same = (line: string): DiffOp => ({ type: "same", line })
+  return [...a.slice(0, start).map(same), ...middle(a.slice(start, a.length - end), b.slice(start, b.length - end)), ...a.slice(a.length - end).map(same)]
+}
+
+function middle(a: string[], b: string[]): DiffOp[] {
+  const replaced = (): DiffOp[] => [...a.map((line) => ({ type: "del" as const, line })), ...b.map((line) => ({ type: "add" as const, line }))]
+  if (!a.length || !b.length) return replaced()
   const n = a.length
   const m = b.length
   const max = n + m
   const v: Record<number, number> = { 1: 0 }
   const trace: Record<number, number>[] = []
   outer: for (let d = 0; d <= max; d++) {
+    if (d > MAX_EDITS) return replaced()
     trace.push({ ...v })
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[k - 1] < v[k + 1]) ? v[k + 1] : v[k - 1] + 1
@@ -104,4 +120,36 @@ export function unifiedDiff(path: string, before: string | undefined, after: str
     i = end
   }
   return out.join("\n")
+}
+
+export interface DiffRow {
+  type: DiffOp["type"] | "gap"
+  text: string
+  /** Line numbers before and after. */
+  a?: number
+  b?: number
+}
+
+/** A diff as rows to show: changed lines with a little around them, and gaps saying how much was skipped. */
+export function diffRows(before: string | undefined, after: string | undefined, context = 3): DiffRow[] {
+  const ops = diffLines(before ?? "", after ?? "")
+  const near = new Uint8Array(ops.length)
+  ops.forEach((o, i) => o.type !== "same" && near.fill(1, Math.max(0, i - context), i + context + 1))
+  const rows: DiffRow[] = []
+  let a = 0
+  let b = 0
+  let skipped = 0
+  const gap = () => {
+    if (skipped) rows.push({ type: "gap", text: `${skipped} unchanged line${skipped === 1 ? "" : "s"}` })
+    skipped = 0
+  }
+  ops.forEach((o, i) => {
+    if (o.type !== "add") a++
+    if (o.type !== "del") b++
+    if (!near[i]) return void skipped++
+    gap()
+    rows.push({ type: o.type, text: o.line, ...(o.type !== "add" ? { a } : {}), ...(o.type !== "del" ? { b } : {}) })
+  })
+  gap()
+  return rows
 }

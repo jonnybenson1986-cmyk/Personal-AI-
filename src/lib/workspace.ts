@@ -6,6 +6,7 @@ import { createStore, produce, reconcile } from "solid-js/store"
 import { get, set } from "idb-keyval"
 import { branchHead, commitTree, createCommit, currentFile, defaultBranch, type FileEdit, moveBranch, openPullRequest, treeFiles } from "./github.ts"
 import type { RepoTarget } from "./types.ts"
+import type { Problem } from "./verify.ts"
 
 export interface LocalCommit {
   sha: string
@@ -24,6 +25,17 @@ export interface CodeTurn {
   applied?: boolean
   /** The server job writing this reply, if it runs there. */
   job?: string
+  /** Files the AI was shown. */
+  read?: string[]
+  /** Earlier rounds of this request: a reply, and what was sent back about it. */
+  rounds?: { kind: "read" | "fix"; reply: string; ask: string; files?: string[]; note: string }[]
+  /** How many times a cut-off reply was continued, and the part from before the current one. */
+  continued?: number
+  kept?: string
+  /** What the check of its files found; empty when they passed. */
+  problems?: Problem[]
+  /** The working copy's changes to its files from before they were applied. */
+  undo?: { path: string; had: boolean; content: string | null }[]
 }
 
 export interface WorkspaceState {
@@ -49,6 +61,8 @@ export interface WorkspaceState {
   open?: string
   cwd: string
   chat: CodeTurn[]
+  /** Files the AI is always shown. */
+  pinned?: string[]
 }
 
 const empty = (): WorkspaceState => ({
@@ -188,7 +202,7 @@ export async function openRepo(target: RepoTarget, branch?: string) {
       files: Object.fromEntries(files.map((f) => [f.path, f.size])),
       modes: Object.fromEntries(files.filter((f) => f.mode !== "100644").map((f) => [f.path, f.mode])),
       truncated,
-      chat: ws.target?.owner === target.owner && ws.target?.repo === target.repo ? ws.chat : [],
+      ...(ws.target?.owner === target.owner && ws.target?.repo === target.repo ? { chat: ws.chat, pinned: ws.pinned } : {}),
     }),
   )
   save()
