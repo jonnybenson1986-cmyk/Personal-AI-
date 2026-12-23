@@ -197,7 +197,7 @@ test("a page's links are given as full public addresses, the main part's first",
   const links = pageLinks(
     `<body><nav><a href="/">Home</a><a class="x" href='/pricing'>Pricing &amp; plans</a></nav>
      <main><p><a href="brass.html#top"><b>Brass</b> lamps</a> <a href="https://other.example/a?b=1&amp;c=2">Other</a></p></main>
-     <a href="/pricing">Again</a><a href="#footer">Down</a><a href="mailto:a@b.example">Mail</a><a href="http://192.168.0.1/">Router</a><a href="javascript:alert(1)">Bad</a><a href="/logo"><img src="x.png"></a></body>`,
+     <a href="/pricing">Again</a><a class=y href=/contact>Contact</a><a href="#footer">Down</a><a href="mailto:a@b.example">Mail</a><a href="http://192.168.0.1/">Router</a><a href="javascript:alert(1)">Bad</a><a href="/logo"><img src="x.png"></a></body>`,
     base,
   )
   assert.deepEqual(links, [
@@ -205,6 +205,7 @@ test("a page's links are given as full public addresses, the main part's first",
     { text: "Other", url: "https://other.example/a?b=1&c=2" },
     { text: "Home", url: "https://shop.example/" },
     { text: "Pricing & plans", url: "https://shop.example/pricing" },
+    { text: "Contact", url: "https://shop.example/contact" },
   ])
   assert.equal(pageLinks(Array.from({ length: 500 }, (_, i) => `<a href="/p${i}">Page ${i}</a>`).join(""), base).length, 40)
 })

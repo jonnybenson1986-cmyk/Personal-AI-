@@ -75,12 +75,12 @@ export function pageLinks(html: string, base: URL) {
   const main = html.match(/<(article|main)[\s>][\s\S]*<\/\1>/i)?.[0] ?? ""
   for (const part of [main, html])
     // (Every repeat has a limit, so a page can't be written to make this slow.)
-    for (const m of part.matchAll(/<a\b[^<>]{0,500}?\bhref\s{0,5}=\s{0,5}(?:"([^"<>]{1,1000})"|'([^'<>]{1,1000})')[^<>]{0,1000}>([\s\S]{1,500}?)<\/a>/gi)) {
+    for (const m of part.matchAll(/<a\b[^<>]{0,500}?\bhref\s{0,5}=\s{0,5}(?:"([^"<>]{1,1000})"|'([^'<>]{1,1000})'|([^\s"'<>]{1,1000}))[^<>]{0,1000}>([\s\S]{1,500}?)<\/a>/gi)) {
       if (links.size >= MAX_LINKS) break
-      const text = decode(m[3].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 80)
+      const text = decode(m[4].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 80)
       let url: URL | undefined
       try {
-        url = allowedUrl(new URL(decode(m[1] ?? m[2]), base).href)
+        url = allowedUrl(new URL(decode(m[1] ?? m[2] ?? m[3]), base).href)
       } catch {
         continue
       }
