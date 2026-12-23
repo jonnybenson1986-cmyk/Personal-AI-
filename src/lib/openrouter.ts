@@ -1,6 +1,6 @@
 // Requests to OpenRouter's image, video and voice endpoints, through the site's proxy with
-// this device's key or pass (chat goes through providers.ts and the openai SDK).
-import { errorMessage } from "./providers"
+// this device's key or pass (chat goes through providers.ts).
+import { authHeaders, errorMessage, withKey } from "./providers"
 import { settings } from "./store"
 
 const BASE = "/api/openrouter/v1"
@@ -12,11 +12,6 @@ export class ApiError extends Error {
   ) {
     super(message)
   }
-}
-
-function headers() {
-  const own = settings.openrouterKey.trim()
-  return { authorization: `Bearer ${own || "set-on-server"}`, ...(!own && settings.sitePass ? { "x-site-pass": settings.sitePass } : {}) }
 }
 
 /** An answer to show the user for a failed request. */
@@ -40,20 +35,24 @@ async function failure(res: Response) {
   return new ApiError(explain(res.status, message), res.status)
 }
 
-const send = async (path: string, init: RequestInit) => {
-  const res = await fetch(BASE + path, init)
-  if (!res.ok) throw await failure(res)
-  return res
-}
+/** Sends a request with whichever key works (see withKey). */
+const send = (path: string, init: RequestInit & { headers?: Record<string, string> }) =>
+  withKey(async () => {
+    const res = await fetch(BASE + path, { ...init, headers: { ...authHeaders(settings), ...init.headers } })
+    if (!res.ok) throw await failure(res)
+    return res
+  })
 
 export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return (await (await send(path, { headers: headers(), signal, cache: "no-store" })).json()) as T
+  return (await (await send(path, { signal, cache: "no-store" })).json()) as T
 }
 
 /** The body of a POST, still to be read: JSON (postJson) or sound. */
-export const post = (path: string, body: unknown, signal?: AbortSignal) => send(path, { method: "POST", headers: { ...headers(), "content-type": "application/json" }, body: JSON.stringify(body), signal })
+export const post = (path: string, body: unknown, signal?: AbortSignal) => send(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal })
 
-export async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+export const postJson = <T>(path: string, body: unknown, signal?: AbortSignal) => withKey(() => postOnce<T>(path, body, signal))
+
+async function postOnce<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const res = await post(path, body, signal)
   const json = (await res.json().catch(() => {
     throw new ApiError("The answer was cut off. Try again.", 502)
@@ -65,7 +64,7 @@ export async function postJson<T>(path: string, body: unknown, signal?: AbortSig
 
 /** Downloads a file, saying how far it's got (0 to 1) when the size is known. */
 export async function getBlob(path: string, signal?: AbortSignal, progress?: (part: number) => void): Promise<Blob> {
-  const res = await send(path, { headers: headers(), signal })
+  const res = await send(path, { signal })
   const total = Number(res.headers.get("content-length")) || 0
   const type = res.headers.get("content-type") ?? ""
   if (!res.body || !progress || !total) return res.blob()
@@ -83,4 +82,5 @@ export async function getBlob(path: string, signal?: AbortSignal, progress?: (pa
   return new Blob(parts, { type })
 }
 
-export const reason = (e: unknown) => (e instanceof ApiError ? e.message : errorMessage(e))
+/** What to tell the user about a failure. Ones about keys and what they cover are explained in one place. */
+export const reason = (e: unknown) => (e instanceof ApiError && e.status !== 401 && e.status !== 403 ? e.message : errorMessage(e))

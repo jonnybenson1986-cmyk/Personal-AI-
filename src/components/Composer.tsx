@@ -2,12 +2,20 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 import { Portal } from "solid-js/web"
 import { ACCEPT, readFile } from "../lib/files"
 import { isImage } from "../lib/history"
-import { activeConversation, activeId, disconnectRepo, isStreaming, send, stop } from "../lib/store"
+import { cw, restoreCowork } from "../lib/coworkspace"
+import { paidModels } from "../lib/providers"
+import { activeConversation, activeId, disconnectRepo, isStreaming, send, setCoworkAccess, settings, stop, updateSettings } from "../lib/store"
 import { AI_TOOLS, findTool } from "../lib/tools"
-import type { Attachment, RepoTarget } from "../lib/types"
+import type { Attachment, RepoTarget, Settings } from "../lib/types"
 import { GitHubDialog, WebPageDialog } from "./AddDialogs"
 import { Enhance } from "./Enhance"
-import { IconCamera, IconFile, IconGitHub, IconImage, IconLink, IconPlus, IconSend, IconSparkle, IconStop, IconX } from "./icons"
+import { IconBulb, IconCamera, IconCheck, IconFile, IconFolder, IconGitHub, IconGlobe, IconImage, IconLink, IconPlus, IconSend, IconSparkle, IconStop, IconX } from "./icons"
+
+const THINKING: { value: NonNullable<Settings["thinking"]>; label: string; hint: string }[] = [
+  { value: "auto", label: "Auto", hint: "Quick for easy messages, deeper for hard ones" },
+  { value: "quick", label: "Quick", hint: "Fast answers, little thinking" },
+  { value: "deep", label: "Deep", hint: "Thinks longer and checks its answer" },
+]
 
 export function Composer(props: { autofocus?: boolean; draft?: () => string | undefined; onDraftUsed?: () => void }) {
   const [text, setText] = createSignal("")
@@ -21,6 +29,14 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
   // A repo picked for the next message; once sent it stays connected to the chat.
   const [pendingRepo, setPendingRepo] = createSignal<RepoTarget>()
   const connected = () => pendingRepo() ?? activeConversation()?.repo
+  // The same for letting it open Cowork files.
+  const [pendingCowork, setPendingCowork] = createSignal(false)
+  const cowork = () => pendingCowork() || !!activeConversation()?.cowork
+  const toggleCowork = () => {
+    const id = activeId()
+    if (id) setCoworkAccess(id, !cowork())
+    setPendingCowork(id ? false : !pendingCowork())
+  }
   let input!: HTMLTextAreaElement
   let picker!: HTMLInputElement
   let camera!: HTMLInputElement
@@ -78,11 +94,12 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
 
   function submit() {
     if (!canSend()) return
-    send(text().trim(), files(), tool(), pendingRepo())
+    send(text().trim(), files(), tool(), pendingRepo(), pendingCowork())
     setText("")
     setFiles([])
     setTool(undefined)
     setPendingRepo(undefined)
+    setPendingCowork(false)
     setError(undefined)
     queueMicrotask(resize)
   }
@@ -162,6 +179,8 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
               const below = innerHeight - rect.bottom - 16
               setMenuPlace({ down: below > above, max: Math.min(560, Math.max(above, below)) })
               setMenu(!menu())
+              // To say how many Cowork files there are.
+              if (menu()) void restoreCowork()
             }}
           >
             <IconPlus />
@@ -181,8 +200,32 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
               <button type="button" role="menuitem" onClick={pick(() => setDialog("web"))}>
                 <IconLink /> Web page
               </button>
+              <div class="menu-label">Let the AI use</div>
+              <button type="button" role="menuitemcheckbox" aria-checked={cowork()} class={cowork() ? "on" : ""} disabled={!cw.files.length && !cowork()} onClick={pick(toggleCowork)}>
+                <IconFolder />
+                <span>
+                  Your Cowork files
+                  <small>{cw.files.length ? `Opens the ones it needs from your ${cw.files.length}, in this chat` : "None yet: add some in Cowork first"}</small>
+                </span>
+                <Show when={cowork()}>
+                  <IconCheck />
+                </Show>
+              </button>
+              <Show when={paidModels(settings)}>
+                <button type="button" role="menuitemcheckbox" aria-checked={!!settings.search} class={settings.search ? "on" : ""} onClick={pick(() => updateSettings({ search: !settings.search }))}>
+                  <IconGlobe />
+                  <span>
+                    Web search
+                    <small>For news and recent facts. Billed, usually 1 to 3 cents a question</small>
+                  </span>
+                  <Show when={settings.search}>
+                    <IconCheck />
+                  </Show>
+                </button>
+              </Show>
               <div class="menu-label">AI tools</div>
-              <For each={AI_TOOLS}>
+              {/* Thinking longer has its own control beside this menu. */}
+              <For each={AI_TOOLS.filter((t) => t.id !== "think")}>
                 {(t) => (
                   <button
                     type="button"
@@ -204,6 +247,18 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
             </div>
           </Show>
         </div>
+        <label class={`think ${(settings.thinking ?? "auto") === "auto" ? "" : "on"}`} title={`How hard it thinks: ${THINKING.find((t) => t.value === (settings.thinking ?? "auto"))!.hint.toLowerCase()}`}>
+          <IconBulb />
+          <select aria-label="How hard it thinks" value={settings.thinking ?? "auto"} onChange={(e) => updateSettings({ thinking: e.currentTarget.value as Settings["thinking"] })}>
+            <For each={THINKING}>
+              {(t) => (
+                <option value={t.value} title={t.hint} selected={t.value === (settings.thinking ?? "auto")}>
+                  {t.label}
+                </option>
+              )}
+            </For>
+          </select>
+        </label>
         <input ref={picker} type="file" multiple accept={ACCEPT} hidden onChange={(e) => e.currentTarget.files && void add(e.currentTarget.files).then(() => (picker.value = ""))} />
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.currentTarget.files && void add(e.currentTarget.files).then(() => (camera.value = ""))} />
         <Show when={connected()}>
@@ -219,6 +274,13 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
               <IconX />
             </button>
           )}
+        </Show>
+        <Show when={cowork()}>
+          <button type="button" class="chip on repo-chip" title="Stop the AI opening your Cowork files in this chat" onClick={toggleCowork}>
+            <IconFolder />
+            <span>Cowork files</span>
+            <IconX />
+          </button>
         </Show>
         <Show when={tool()}>
           <button type="button" class="chip on" title="Remove tool" onClick={() => setTool(undefined)}>

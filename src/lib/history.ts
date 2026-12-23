@@ -1,5 +1,6 @@
 // Builds the chat-completions message list from a conversation. Kept free of SDK and DOM
 // code so it can be unit tested.
+import { fitText } from "../../netlify/shared/team.ts"
 import { EDIT_FORMAT, findTool } from "./tools.ts"
 import type { Attachment, ModelRef, Reply, Turn } from "./types"
 
@@ -13,7 +14,7 @@ export function pickReply(turn: Turn, target: ModelRef) {
   return replies.find((r) => r.model.id === target.id) ?? replies[0]
 }
 
-function decodeText(data: string) {
+export function decodeText(data: string) {
   const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
   return new TextDecoder().decode(bytes)
 }
@@ -22,9 +23,28 @@ export function isImage(a: Attachment) {
   return a.mediaType.startsWith("image/")
 }
 
-/** Text files are inlined into the prompt, after the AI tool's instruction if one was picked. */
-export function promptText(turn: Turn) {
-  const files = turn.attachments.filter((a) => !isImage(a)).map((a) => `<file name="${a.name}">\n${decodeText(a.data)}\n</file>`)
+/** Attached text files and how much of each fits in `room` characters: small ones whole, the rest sharing what's left. */
+export function shareRoom(files: { name: string; text: string }[], room: number) {
+  let left = room
+  const share = new Map<string, number>()
+  const bySize = [...files].sort((a, b) => a.text.length - b.text.length)
+  bySize.forEach((f, i) => {
+    const each = Math.max(1_500, Math.floor(left / (bySize.length - i)))
+    share.set(f.name, Math.min(f.text.length, each))
+    left -= Math.min(f.text.length, each)
+  })
+  return files.map((f) => ({ ...f, take: share.get(f.name)! }))
+}
+
+/**
+ * Text files are inlined into the prompt, after the AI tool's instruction if one was picked.
+ * With `room`, files are cut to fit that many characters.
+ */
+export function promptText(turn: Turn, room = Infinity) {
+  const texts = turn.attachments.filter((a) => !isImage(a)).map((a) => ({ name: a.name, text: decodeText(a.data) }))
+  const files = (room === Infinity ? texts.map((f) => ({ ...f, take: f.text.length })) : shareRoom(texts, room)).map(
+    (f) => `<file name="${f.name}"${f.take < f.text.length ? ' shown="in part"' : ""}>\n${fitText(f.text, f.take)}\n</file>`,
+  )
   const tool = findTool(turn.tool)
   // A connected repo means answers may include files to push, so ask for the pushable format.
   const repo = turn.repo
@@ -39,9 +59,9 @@ export type ChatMessage =
   | { role: "user"; content: string | Part[] }
   | { role: "assistant"; content: string }
 
-function userMessage(turn: Turn, withImages = true): ChatMessage {
+function userMessage(turn: Turn, withImages = true, room = Infinity): ChatMessage {
   const images = turn.attachments.filter(isImage)
-  const text = promptText(turn)
+  const text = promptText(turn, room)
   // Older pictures are named rather than resent: they cost far more than text.
   if (!withImages && images.length) return { role: "user", content: [...images.map((a) => `[picture: ${a.name}]`), text].filter(Boolean).join("\n") }
   // Plain string content when there are no images: every model accepts that.
@@ -81,16 +101,25 @@ export interface HistorySummary {
   through: string
 }
 
-/** Pictures are sent again only for this many of the most recent earlier turns. */
-const RECENT_IMAGE_TURNS = 2
+/** Pictures and whole files are sent again only for this many of the most recent earlier turns. */
+const RECENT_TURNS = 2
+/** Characters of files kept from turns before those: enough to know what they were about. */
+const OLD_FILES_CHARS = 3_000
+/** The part of the budget the files on the current message may take. */
+const FILES_SHARE = 0.7
 
 /**
  * The messages for a reply, fitted to a token budget: the system prompt and the current
  * message always, then earlier turns from the newest back while they fit. Turns left out are
  * returned (oldest first) so they can be summarized; a summary of them is put in their place.
+ * Files too long for the model are cut, and named in `cut` so the model can be told.
  */
 export function fitMessages(system: string, history: Turn[], current: Turn, target: ModelRef, budget: number, summary?: HistorySummary) {
-  const last = userMessage(current)
+  const room = Math.floor(budget * 4 * FILES_SHARE)
+  const last = userMessage(current, true, room)
+  const cut = shareRoom(current.attachments.filter((a) => !isImage(a)).map((a) => ({ name: a.name, text: decodeText(a.data) })), room)
+    .filter((f) => f.take < f.text.length)
+    .map((f) => f.name)
   const note = (text: string) => ({ role: "system" as const, content: text })
   let used = estimateTokens(last) + Math.ceil(system.length / 4) + (summary ? Math.ceil(summary.text.length / 4) + 40 : 0)
   const kept: ChatMessage[][] = []
@@ -98,7 +127,7 @@ export function fitMessages(system: string, history: Turn[], current: Turn, targ
   for (let i = history.length - 1; i >= 0; i--) {
     const turn = history[i]
     const reply = pickReply(turn, target)
-    const pair: ChatMessage[] = [userMessage(turn, history.length - i <= RECENT_IMAGE_TURNS)]
+    const pair: ChatMessage[] = [history.length - i <= RECENT_TURNS ? userMessage(turn, true, room) : userMessage(turn, false, OLD_FILES_CHARS)]
     if (reply) pair.push({ role: "assistant", content: reply.text })
     const cost = pair.reduce((n, m) => n + estimateTokens(m), 0)
     if (used + cost > budget) break
@@ -117,7 +146,7 @@ export function fitMessages(system: string, history: Turn[], current: Turn, targ
     ...kept.flat(),
     last,
   ]
-  return { messages, dropped }
+  return { messages, dropped, cut }
 }
 
 /** Whether a summary already covers every turn that was left out (they're the oldest of `history`). */
@@ -144,7 +173,16 @@ export function summaryRequest(previous: HistorySummary | undefined, turns: Turn
     {
       role: "system",
       content:
-        "You condense conversations so they can continue without the full history. Write a compact summary (at most 300 words) of the facts, decisions, names, numbers, code and open questions that matter later. Plain text, no preamble.",
+`You condense conversations so an assistant can carry on without the full history. Write what it would need, at most 350 words, under these headings, leaving out any with nothing in them:
+
+## About the person
+Who they are, what they're working on, preferences and corrections they gave.
+## Done and decided
+What was asked for, what was agreed or produced. Keep exact names, numbers, dates, file names and code identifiers.
+## Still open
+Unanswered questions and next steps.
+
+Record only what was said. If something was corrected, keep the correction and drop the mistake. Carry over everything still true from the summary so far. No preamble.`,
     },
     { role: "user", content: `${previous ? `Summary so far:\n${previous.text}\n\n` : ""}Conversation to add:\n\n${transcript}` },
   ]

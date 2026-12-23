@@ -4,11 +4,12 @@
 // One request can take a few rounds: the AI may ask for more files, run out of room and need
 // to continue, or write something that doesn't parse, which goes back to it with the problem.
 // Each round is saved on the turn, so a request can carry on after the app was closed.
+import { GROUNDING } from "../../netlify/shared/team.ts"
 import { type FileChange, parseFileChanges } from "./changes"
 import { filesNeeded, NEED_RULE, rankFiles, relatedFiles } from "./codecontext"
 import { type ChatMessage, inputBudget } from "./history"
-import { contextWindow } from "./models"
-import { errorMessage, isAbort, resumeChat, streamChat } from "./providers"
+import { errorMessage, isAbort, resumeChat, streamChat, windowOf } from "./providers"
+import { triage } from "./router"
 import { settings } from "./store"
 import { EDIT_FORMAT } from "./tools"
 import type { StreamEvents, StreamResult } from "./types"
@@ -49,7 +50,7 @@ async function load(paths: string[], room: number, out: { path: string; text: st
 }
 
 /** Characters of files that fit the chosen model. */
-const room = () => Math.floor(inputBudget(contextWindow(settings.models[0].id)) * 3)
+const room = () => Math.floor(inputBudget(windowOf(settings.models[0], "deep")) * 3)
 
 /** The files to show the AI: chosen, open, changed, named or likely ones, then what those import. */
 async function contextFiles(request: string) {
@@ -60,16 +61,26 @@ async function contextFiles(request: string) {
 
 function system() {
   const t = ws.target!
-  return [
-    `You are an expert software engineer working in the GitHub repository ${t.owner}/${t.repo} on branch ${ws.branch}, in the Code workspace of Jonny's AI project.`,
-    `You can see the file list and the contents of the files given to you. ${NEED_RULE} Never guess at a file's contents.`,
-    EDIT_FORMAT,
-    "Follow the style and libraries the project already uses. Your files are checked for syntax errors, missing imports and left-out code before they're applied, and problems come back to you.",
-    "To delete or rename a file, say so in words; the user does that in the terminal. Keep explanations short.",
-    settings.system.trim(),
-  ]
-    .filter(Boolean)
-    .join("\n\n")
+  const theirs = settings.system.trim()
+  return `# Role
+You are a senior software engineer working in the GitHub repository ${t.owner}/${t.repo} on branch ${ws.branch}, in the Code workspace of Jonny's AI project.
+
+# What you have
+The list of files in the repo, and the contents of the ones most likely to matter. ${NEED_RULE} Never guess at a file's contents.
+
+# How to work
+- Read the request against the code before you write anything. For a bug, find the cause first, and say what it was. For a change that touches several files, work out which, and keep them consistent.
+- Make the smallest change that does the whole job. Follow the style, structure and libraries the project already uses, and leave unrelated code alone.
+- Handle errors and edge cases the way the code around it does. Never put keys or passwords in code.
+- Use only functions, options and packages that the code shows or that you're certain exist. A new package also goes in package.json, and say so.
+${GROUNDING}
+
+# Answer
+- ${EDIT_FORMAT}
+- To delete or rename a file, say so in words; the user does that in the terminal.
+- Keep explanations short. If nothing needs changing, just answer the question.
+- You can't run code or tests here, so don't say you have. If something is worth testing by hand, say what.
+- Your files are checked for syntax errors, missing imports and left-out code before they're applied, and problems come back to you.${theirs ? `\n\n# The user's own instructions\n${theirs}` : ""}`
 }
 
 const fileBlock = (f: { path: string; text: string }) => `<file path="${f.path}">\n${f.text}\n</file>`
@@ -129,7 +140,9 @@ const answer =
     const messages = await messagesFor(turn)
     if (more) messages.push({ role: "assistant", content: turn.reply }, { role: "user", content: "You were cut off. Continue from exactly where you stopped, even mid-line. Don't repeat anything, and don't open a new code block if you were inside one." })
     signal.throwIfAborted()
-    return streamChat({ messages, model: settings.models[0], credentials: settings, signal, events, job: { started: (job) => edit(id, (t) => (t.job = job)) } })
+    // Judged by what was asked, not by the code that goes with it.
+    const level = triage({ text: turn.text, repo: true }).level === "deep" ? "deep" : "normal"
+    return streamChat({ messages, model: settings.models[0], level, credentials: settings, signal, events, job: { started: (job) => edit(id, (t) => (t.job = job)) } })
   }
 
 /** Runs a turn's rounds until there's an answer that holds up, or the limits are reached. */

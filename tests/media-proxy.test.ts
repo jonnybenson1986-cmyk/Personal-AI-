@@ -42,7 +42,7 @@ test("media catalogues are open; media jobs need the user's own key or an unlock
   assert.equal(calls.at(-1)!.auth, "Bearer sk-or-mine")
   // A free voice works on the site's key without unlocking.
   assert.equal((await proxy(at("/v1/audio/speech", { method: "POST", body: JSON.stringify({ model: "fish-audio/s3-pro:free", input: "hi" }) }), openrouter, site)).status, 200)
-  for (const [method, path] of [["DELETE", "/v1/videos/job-1234"], ["GET", "/v1/images/jobs/../../key"], ["GET", "/v1/videos/a/b/content"]]) assert.equal((await proxy(at(path, { method, headers: mine }), openrouter, site)).status, 404, path)
+  for (const [method, path] of [["DELETE", "/v1/videos/job-1234"], ["GET", "/v1/images/jobs/../../credits"], ["GET", "/v1/videos/a/b/content"]]) assert.equal((await proxy(at(path, { method, headers: mine }), openrouter, site)).status, 404, path)
 })
 
 test("a finished picture is downloaded for the app, without the key, and only from OpenRouter's storage", async () => {

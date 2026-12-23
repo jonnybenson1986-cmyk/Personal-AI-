@@ -1,11 +1,12 @@
 import { createSignal, type JSX, Show } from "solid-js"
 import { canChat, refreshStatus } from "../lib/catalog"
-import { sitePasscode } from "../lib/route"
-import { unlockPaid } from "../lib/providers"
+import { ownKeyState, siteOpenRouter, sitePasscode } from "../lib/route"
+import { paidModels, unlockPaid } from "../lib/providers"
 import { isIOS } from "../lib/install"
 import { clearAll, settings, updateSettings } from "../lib/store"
 import type { Settings } from "../lib/types"
 import { IconX } from "./icons"
+import { MemoryNotes } from "./Memory"
 
 export function Modal(props: { title: string; onClose: () => void; children: JSX.Element; wide?: boolean }) {
   return (
@@ -35,7 +36,7 @@ export function Segmented<T extends string>(props: { value: T; options: { value:
   )
 }
 
-function KeyField(props: { label: string; hint: string; value: string; placeholder: string; onSave: (v: string) => void }) {
+function KeyField(props: { label: string; hint: string; value: string; placeholder: string; onSave: (v: string) => void; children?: JSX.Element }) {
   return (
     <label class="field">
       <span>{props.label}</span>
@@ -49,7 +50,60 @@ function KeyField(props: { label: string; hint: string; value: string; placehold
         value={props.value}
         onChange={(e) => props.onSave(e.currentTarget.value.trim())}
       />
+      {props.children}
     </label>
+  )
+}
+
+/** Says how OpenRouter took the key saved on this device, so a bad one is noticed here and not in a chat. */
+function OwnKeyStatus(props: { onClear: () => void }) {
+  const key = () => settings.openrouterKey.trim()
+  return (
+    <Show when={key()}>
+      <span class="key-state small-text" role="status">
+        <Show when={key().startsWith("sk-or-")} fallback={<span class="error-text">That isn't an OpenRouter key: they start with “sk-or-”.</span>}>
+          <Show when={ownKeyState() === "checking"}>Checking the key…</Show>
+          <Show when={ownKeyState() === "works"}>
+            <span class="ok-text">OpenRouter accepts this key.</span>
+          </Show>
+          <Show when={ownKeyState() === "refused"}>
+            <span class="error-text">
+              OpenRouter refuses this key: it may have been deleted or mistyped.
+              {siteOpenRouter() ? " The site's own key is being used instead, for free models." : " Paste a working one."}
+            </span>
+          </Show>
+        </Show>
+        <button
+          type="button"
+          class="link-button"
+          onClick={(e) => {
+            // Inside the field's label, a click would otherwise go on to the text box.
+            e.preventDefault()
+            props.onClear()
+          }}
+        >
+          Clear
+        </button>
+      </span>
+    </Show>
+  )
+}
+
+function OnOff(props: { label: string; hint: JSX.Element; value: boolean; onChange: (on: boolean) => void; children?: JSX.Element }) {
+  return (
+    <div class="field">
+      <span>{props.label}</span>
+      <small>{props.hint}</small>
+      <Segmented<"on" | "off">
+        value={props.value ? "on" : "off"}
+        options={[
+          { value: "on", label: "On" },
+          { value: "off", label: "Off" },
+        ]}
+        onChange={(v) => props.onChange(v === "on")}
+      />
+      {props.children}
+    </div>
   )
 }
 
@@ -145,7 +199,9 @@ export function SettingsDialog(props: { onClose: () => void }) {
         placeholder="sk-or-…"
         value={settings.openrouterKey}
         onSave={(openrouterKey) => save({ openrouterKey })}
-      />
+      >
+        <OwnKeyStatus onClear={() => save({ openrouterKey: "" })} />
+      </KeyField>
       <KeyField
         label="GitHub token"
         hint="Needed to push changes, and for private repos. github.com → Settings → Developer settings → Fine-grained tokens → choose your repos → Permissions: Contents and Pull requests set to Read and write. Saved only on this device."
@@ -153,25 +209,41 @@ export function SettingsDialog(props: { onClose: () => void }) {
         value={settings.githubToken}
         onSave={(githubToken) => updateSettings({ githubToken })}
       />
-      <div class="field">
-        <span>Keep working when the app is closed</span>
-        <small>
-          Replies are written on this site's server, so they finish even if you close the app or lock your phone, and are waiting when you come back. Your
-          keys are only used for the request and never stored.
-        </small>
-        <Segmented<"on" | "off">
-          value={settings.background === false ? "off" : "on"}
-          options={[
-            { value: "on", label: "On" },
-            { value: "off", label: "Off" },
-          ]}
-          onChange={(v) => updateSettings({ background: v === "on" })}
+      <OnOff
+        label="Keep working when the app is closed"
+        hint="Replies are written on this site's server, so they finish even if you close the app or lock your phone, and are waiting when you come back. Your keys are only used for the request and never stored."
+        value={settings.background !== false}
+        onChange={(background) => updateSettings({ background })}
+      />
+      <h3 class="section">Assistant</h3>
+      <OnOff
+        label="Look things up"
+        hint="In Chat, the AI can open web pages, check Wikipedia, exchange rates and the weather, do exact sums, read the connected repo, and save files to Cowork. You see each step it takes."
+        value={settings.lookups !== false}
+        onChange={(lookups) => updateSettings({ lookups })}
+      />
+      <Show when={paidModels(settings)}>
+        <OnOff
+          label="Web search"
+          hint="For news and recent facts, through OpenRouter. Billed to your OpenRouter account, usually 1 to 3 cents a question."
+          value={!!settings.search}
+          onChange={(search) => updateSettings({ search })}
         />
-      </div>
+      </Show>
+      <OnOff
+        label="Memory"
+        hint="The AI keeps short notes about you and uses them in later chats and agents' tasks, and can look through your other chats. Kept on this device, and sent to the AI with your messages."
+        value={settings.memory !== false}
+        onChange={(memory) => updateSettings({ memory })}
+      >
+        <Show when={settings.memory !== false}>
+          <MemoryNotes />
+        </Show>
+      </OnOff>
       <h3 class="section">App</h3>
       <label class="field">
         <span>Custom instructions</span>
-        <small>Sent to every model as the system prompt. Applies to new chats.</small>
+        <small>Things to do, or not do, in every new chat.</small>
         <textarea
           rows={5}
           placeholder="e.g. I'm a product designer in London. Keep answers short and use British spelling."

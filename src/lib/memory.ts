@@ -39,6 +39,17 @@ export function summaryOf(report: string) {
   return part.replace(/\s+/g, " ").trim().slice(0, 400)
 }
 
+const NOTES_CHARS = 3_000
+const topic = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [])
+
+/** The notes to give the assistant with a message: all of them when there are few, else ones about the same thing first. */
+export function notesFor(notes: Note[], message: string): string[] {
+  const about = topic(message)
+  const shared = (n: Note) => [...topic(n.text)].filter((w) => about.has(w)).length
+  let left = NOTES_CHARS
+  return [...notes].sort((a, b) => shared(b) - shared(a) || b.at - a.at).flatMap((n) => ((left -= n.text.length) >= 0 ? [n.text] : []))
+}
+
 /** What's remembered, as part of a new task; undefined when there's nothing. */
 export function memoryBlock(notes: Note[], tasks: PastTask[], task: string): string | undefined {
   const words = new Set(task.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [])

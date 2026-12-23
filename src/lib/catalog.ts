@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js"
 import { DEFAULT_MODELS, rememberWindows } from "./models"
-import { type Credentials, listModels, serverStatus } from "./providers"
+import { checkOwnKey, type Credentials, listModels, ownOpenRouterKey, serverStatus } from "./providers"
 import { setSiteOpenRouter, setSitePasscode } from "./route"
 import { settings, updateSettings } from "./store"
 import type { ModelInfo } from "./types"
@@ -11,7 +11,8 @@ export const [catalog, setCatalog] = createSignal<ModelInfo[]>(DEFAULT_MODELS)
 
 /** Works out whether the app can chat, and loads the models it can use. */
 export async function refreshStatus(credentials: Credentials) {
-  const [server] = await Promise.all([serverStatus(credentials.sitePass), refreshCatalog(credentials)])
+  // (If the key saved here turns out to be bad, App reloads the models without the paid ones.)
+  const [server] = await Promise.all([serverStatus(credentials.sitePass), refreshCatalog(credentials), checkOwnKey(credentials)])
   setSiteOpenRouter(server.serverKey)
   setSitePasscode(server.passcode)
   if (credentials.sitePass && server.known && !server.paidUnlocked) {
@@ -19,7 +20,7 @@ export async function refreshStatus(credentials: Credentials) {
     updateSettings({ sitePass: undefined })
     await refreshCatalog({ ...credentials, sitePass: undefined })
   }
-  setCanChat(!!credentials.openrouterKey.trim() || server.serverKey)
+  setCanChat(ownOpenRouterKey(credentials) || server.serverKey)
 }
 
 /** Loads OpenRouter's models: the free ones, and every other one when paid models are allowed. */

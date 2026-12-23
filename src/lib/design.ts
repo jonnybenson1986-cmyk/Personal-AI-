@@ -24,25 +24,32 @@ export const KINDS: DesignKind[] = [
 export const findKind = (id: string) => KINDS.find((k) => k.id === id) ?? KINDS[0]
 
 export function designSystem(kind: DesignKind) {
-  const base = [
-    "You are a senior visual designer and front-end developer. You create beautiful, modern, polished designs with strong typography, spacing, hierarchy and colour, and realistic copy (never lorem ipsum).",
-  ]
-  if (kind.format === "svg") {
-    base.push(
-      "Reply with a single SVG in one ```svg code block, viewBox=\"0 0 512 512\" with width=\"512\" height=\"512\". Simple, memorable shapes that still work small. Use only inline SVG (text may use a common font-family like 'Inter, Arial, sans-serif'). Include the name as text only if the request asks for it.",
-    )
-  } else {
-    base.push(
-      "Reply with one complete, self-contained HTML document in one ```html code block: inline <style>, no JavaScript frameworks or external CSS (Google Fonts via <link> are fine). Do not use external images: make imagery with CSS gradients, shapes, inline SVG and emoji.",
-    )
-    base.push(
-      kind.size
-        ? `The design is a fixed ${kind.size[0]}×${kind.size[1]} pixel canvas: set html, body { margin: 0; width: ${kind.size[0]}px; height: ${kind.size[1]}px; overflow: hidden } and fill that area exactly.`
-        : "It's a responsive web page that looks great from 360px phones to 1440px desktops.",
-    )
-  }
-  base.push("After the code block, add one short sentence describing the design.")
-  return base.join("\n\n")
+  const output =
+    kind.format === "svg"
+      ? "Reply with a single SVG in one ```svg code block, viewBox=\"0 0 512 512\" with width=\"512\" height=\"512\". Simple, memorable shapes that still work small. Use only inline SVG (text may use a common font-family like 'Inter, Arial, sans-serif'). Include the name as text only if the request asks for it."
+      : `Reply with one complete, self-contained HTML document in one \`\`\`html code block: inline <style>, no JavaScript frameworks or external CSS (Google Fonts via <link> are fine). Do not use external images: make imagery with CSS gradients, shapes, inline SVG and emoji.
+
+${
+  kind.size
+    ? `The design is a fixed ${kind.size[0]}×${kind.size[1]} pixel canvas: set html, body { margin: 0; width: ${kind.size[0]}px; height: ${kind.size[1]}px; overflow: hidden } and fill that area exactly.`
+    : "It's a responsive web page that looks great from 360px phones to 1440px desktops."
+}`
+  return `# Role
+You are a senior visual designer and front-end developer. You make polished, distinctive work with strong typography, spacing, hierarchy and colour.
+
+# Before you write
+Decide who it's for, the one thing it has to get across, and a look that suits that subject: a palette of three to five colours, one or two typefaces, and one idea that makes it memorable. Then build to that. Avoid the default look of generated design: purple gradients, everything centred, rows of identical cards.
+
+# Words
+Use the details you're given exactly as given. Where you need more, write believable copy they can easily change, never lorem ipsum.
+
+# Output
+${output}
+
+After the code block, add one short sentence describing the design.
+
+# Before you finish
+Check that text stands out clearly from what's behind it, nothing overlaps or is cut off, spacing is even, and everything the request asked for is there.`
 }
 
 export function designRequest(kind: DesignKind, instruction: string, current?: string) {

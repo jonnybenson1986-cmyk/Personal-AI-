@@ -1,14 +1,15 @@
-import { createEffect, createSignal, For, lazy, Match, onMount, Show, Suspense, Switch } from "solid-js"
+import { createEffect, createSignal, For, lazy, Match, on, onMount, Show, Suspense, Switch } from "solid-js"
 import { useRegisterSW } from "virtual:pwa-register/solid"
 import { InstallHelp, SettingsDialog } from "./components/Dialogs"
-import { IconCompose, IconMenu } from "./components/icons"
+import { IconCompose, IconMenu, IconX } from "./components/icons"
 import { Canvas } from "./components/Canvas"
 import { Composer } from "./components/Composer"
 import { ModelPicker } from "./components/ModelPicker"
 import { Sidebar } from "./components/Sidebar"
 import { Thread } from "./components/Thread"
-import { canChat, refreshStatus } from "./lib/catalog"
+import { canChat, refreshCatalog, refreshStatus } from "./lib/catalog"
 import { activeConversation, chatPersona, loadConversations, loaded, newChat, setChatPersona, settings } from "./lib/store"
+import { ownKeyRefused, siteOpenRouter } from "./lib/route"
 import { view } from "./lib/view"
 import { restoreAgency } from "./lib/agency"
 
@@ -33,6 +34,7 @@ export function App() {
   const [showSettings, setShowSettings] = createSignal(false)
   const [showInstall, setShowInstall] = createSignal(false)
   const [draft, setDraft] = createSignal<string>()
+  const [hideKeyNote, setHideKeyNote] = createSignal(false)
 
   const {
     needRefresh: [needRefresh],
@@ -44,6 +46,9 @@ export function App() {
     if (settings.theme === "system") root.removeAttribute("data-theme")
     else root.dataset.theme = settings.theme
   })
+
+  // Without the key saved here, only what the site's own key covers can be offered.
+  createEffect(on(ownKeyRefused, () => void refreshCatalog(settings), { defer: true }))
 
   onMount(() => {
     void loadConversations()
@@ -69,6 +74,17 @@ export function App() {
         A new version is ready.
         <button class="button primary" onClick={() => void updateServiceWorker(true)}>
           Reload
+        </button>
+      </div>
+    </Show>
+    <Show when={ownKeyRefused() && siteOpenRouter() && !hideKeyNote() && !showSettings() && !needRefresh()}>
+      <div class="toast" role="status">
+        <span>The OpenRouter key saved on this device doesn't work any more, so free models are using the site's key.</span>
+        <button class="button primary" onClick={() => setShowSettings(true)}>
+          Settings
+        </button>
+        <button class="icon-button small" aria-label="Dismiss" onClick={() => setHideKeyNote(true)}>
+          <IconX />
         </button>
       </div>
     </Show>

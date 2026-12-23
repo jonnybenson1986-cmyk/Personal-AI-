@@ -1,5 +1,4 @@
-// The edge proxy between the app and OpenRouter. The browser uses the `openai` SDK pointed
-// here. A key the user entered in the app is passed straight through. The site's own key
+// The edge proxy between the app and OpenRouter: the app sends its requests here. A key the user entered in the app is passed straight through. The site's own key
 // (OPENROUTER_API_KEY) is only ever used for free models, so it can't run up a bill.
 
 export interface Upstream {
@@ -18,11 +17,13 @@ export interface Upstream {
    * results): only for the user's own key, or the site's key on an unlocked device.
    */
   owner?: RegExp[]
+  /** Paths about the key itself: only ever for the user's own, since the site's is nobody else's business. */
+  own?: RegExp[]
   /** JSON answers that can take longer than Netlify waits for a response to start (see `patient`). */
   slow?: RegExp[]
 }
 
-/** What the SDK sends when the app has no key of its own and relies on the server's. */
+/** What the app sends when it has no key of its own and relies on the server's. */
 export const PLACEHOLDER_KEY = "set-on-server"
 
 const RESPONSE_HEADERS = ["content-type", "retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset", "cache-control"]
@@ -95,6 +96,31 @@ function userKey(req: Request) {
   return key && key !== PLACEHOLDER_KEY && key.startsWith("sk-or-") ? key : undefined
 }
 
+/** What the app is told when OpenRouter doesn't accept a key: which one, so it can use the other. */
+export const OWN_KEY_REFUSED = "OpenRouter refused your own key."
+export const SITE_KEY_REFUSED = "OpenRouter refused the site's key."
+
+/**
+ * The site's key as set on Netlify, picked out from anything copied along with it: spaces, line
+ * breaks, quotes, or the "OPENROUTER_API_KEY=" in front.
+ */
+export function siteKey(env: (name: string) => string | undefined, name = "OPENROUTER_API_KEY") {
+  const value = env(name)
+  return (value?.match(/sk-or-[\w-]+/)?.[0] ?? value?.trim()) || undefined
+}
+
+/**
+ * Names the key in OpenRouter's own answer to a bad one, which only says "User not found". For
+ * the site's, its last characters are given too, so its owner can tell whether a new key has
+ * gone live. (A key that's been refused opens nothing, so they give nothing away.)
+ */
+export const whoseKey = (own: boolean, key = "") => (res: Response) => {
+  if (res.status !== 401) return res
+  void res.body?.cancel().catch(() => {})
+  const site = `${SITE_KEY_REFUSED}${/^sk-or-.{20,}/.test(key) ? ` It ends in "${key.slice(-4)}".` : ""}`
+  return json(401, { error: { message: own ? OWN_KEY_REFUSED : site } })
+}
+
 /** `unlocked`: the owner's passcode was entered on this device (passcode.ts), so the site's key may pay for any model. */
 export async function proxy(req: Request, upstream: Upstream, env: (name: string) => string | undefined, unlocked = false) {
   const url = new URL(req.url)
@@ -108,8 +134,10 @@ export async function proxy(req: Request, upstream: Upstream, env: (name: string
   const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer()
   if (body && body.byteLength > MAX_BODY_BYTES) return json(413, { error: { message: "That's too much to send in one message." } })
   let key = userKey(req)
+  const own = !!key
+  if (!key && upstream.own?.some((rule) => rule.test(path))) return json(403, { error: { message: "This only works with your own OpenRouter key." } })
   if (!key && !upstream.open.some((rule) => rule.test(path))) {
-    key = env(upstream.keyEnv)
+    key = siteKey(env, upstream.keyEnv)
     if (!key) return json(401, { error: { message: "Add your free OpenRouter key in Settings to start chatting." } })
     if (!unlocked && upstream.owner?.some((rule) => rule.test(path))) return json(403, { error: { message: "This needs paid models unlocked on this device (Settings → AI)." } })
     const refused = !unlocked && body && paidFeature(body)
@@ -123,10 +151,11 @@ export async function proxy(req: Request, upstream: Upstream, env: (name: string
     if (value) headers.set(name, value)
   }
 
+  const named = whoseKey(own, key)
   const image = path.match(IMAGE_CONTENT)
-  if (image) return imageContent(`${upstream.origin}/v1/images/jobs/${image[1]}`, Number(url.searchParams.get("index")) || 0, headers, req.signal)
+  if (image) return imageContent(`${upstream.origin}/v1/images/jobs/${image[1]}`, Number(url.searchParams.get("index")) || 0, headers, req.signal, named)
 
-  const send = fetch(upstream.origin + path + url.search, { method: req.method, headers, body, signal: req.signal })
+  const send = fetch(upstream.origin + path + url.search, { method: req.method, headers, body, signal: req.signal }).then(named)
   if (upstream.slow?.some((rule) => rule.test(path))) return patient(send)
   return passOn(await send)
 }
@@ -206,8 +235,8 @@ const mediaHost = (href: string) => {
  * A finished image job's picture. OpenRouter only gives out a signed link on another site,
  * which a page can't read into the editor, so it's downloaded here and passed on.
  */
-async function imageContent(jobUrl: string, index: number, headers: Headers, signal: AbortSignal) {
-  const job = await fetch(jobUrl, { headers, signal })
+async function imageContent(jobUrl: string, index: number, headers: Headers, signal: AbortSignal, named: (res: Response) => Response) {
+  const job = named(await fetch(jobUrl, { headers, signal }))
   if (!job.ok) return passOn(job)
   const body = (await job.json().catch(() => ({}))) as { urls?: unknown[] }
   const link = body.urls?.[index]
@@ -227,6 +256,7 @@ export const openrouter: Upstream = {
   allow: {
     GET: [
       /^\/v1\/models$/,
+      /^\/v1\/key$/,
       /^\/v1\/(images|videos)\/models$/,
       /^\/v1\/images\/models\/[\w.~-]+\/[\w.:~-]+\/endpoints$/,
       /^\/v1\/audio\/(speech|transcriptions)\/models$/,
@@ -238,6 +268,7 @@ export const openrouter: Upstream = {
   open: [/^\/v1\/models$/, /^\/v1\/images\/models\/.+\/endpoints$/, /^\/v1\/(images|videos)\/models$/, /^\/v1\/audio\/(speech|transcriptions)\/models$/],
   // Anyone could otherwise read the site account's pictures and videos, given a job's id.
   owner: [/^\/v1\/images\/jobs/, /^\/v1\/videos/],
+  own: [/^\/v1\/key$/],
   slow: [/^\/v1\/images$/, /^\/v1\/audio\/transcriptions$/],
   forward: ["content-type", "accept"],
   keyEnv: "OPENROUTER_API_KEY",

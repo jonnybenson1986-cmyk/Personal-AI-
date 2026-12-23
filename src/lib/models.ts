@@ -1,11 +1,13 @@
 import type { ModelInfo, ModelRef } from "./types"
 
 export const AUTO_MODEL = "openrouter/free"
+/** Not a model: the app picks one for each message from everything the account can pay for (router.ts). */
+export const BEST_MODEL = "auto/best"
 
 // Shown before (or if) the live list loads. OpenRouter adds and retires free models often,
 // so the live list is what the picker normally shows.
 export const DEFAULT_MODELS: ModelInfo[] = [
-  { id: AUTO_MODEL, label: "Auto (free)", hint: "Picks an available free model for each message", vision: true },
+  { id: AUTO_MODEL, label: "Auto (free)", hint: "Picks a quick or a strong free model to suit each message", vision: true },
   { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "NVIDIA Nemotron 3 Ultra" },
   { id: "google/gemma-4-31b-it:free", label: "Google Gemma 4 31B", vision: true },
   { id: "nvidia/nemotron-3.5-super-vl:free", label: "NVIDIA Nemotron 3.5 Super VL", vision: true },
@@ -29,6 +31,20 @@ export interface OpenRouterModel {
   context_length?: number | null
   pricing?: { prompt?: string; completion?: string }
   architecture?: { input_modalities?: string[]; output_modalities?: string[] }
+  supported_parameters?: string[]
+  reasoning?: { mandatory?: boolean; supported_efforts?: string[] | null } | null
+  benchmarks?: { artificial_analysis?: Record<string, number | null> | null } | null
+  expiration_date?: string | null
+}
+
+/** Benchmark subjects that say something about answering people well. */
+const SUBJECTS = ["intelligence_index", "coding_agent_index", "finance_and_accounting_index", "strategy_and_ops_index", "legal_index", "healthcare_and_medical_index", "engineering_index", "economics_index"]
+
+/** One figure for how capable a model is: its average over the benchmarks it has been given. */
+export function benchmark(m: OpenRouterModel): number | undefined {
+  const all = m.benchmarks?.artificial_analysis ?? {}
+  const scores = SUBJECTS.map((k) => all[k]).filter((n): n is number => typeof n === "number")
+  return scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : undefined
 }
 
 // Classifiers and guard models aren't chat assistants.
@@ -66,7 +82,13 @@ export function filterOpenRouterModels(list: OpenRouterModel[], paid = false): M
       label: (m.name ?? m.id).replace(/\s*\(free\)\s*$/i, "").replace(/:\s+/, " ").replace(/\s+/g, " "),
       hint: [price, vision ? "Sees images" : undefined, context].filter(Boolean).join(" · ") || undefined,
       vision,
-      ...(price ? { paid: true } : {}),
+      // What the app needs to choose between them (router.ts).
+      ...(m.supported_parameters ? { tools: m.supported_parameters.includes("tools"), reasons: m.supported_parameters.includes("reasoning") } : {}),
+      ...(m.reasoning?.supported_efforts?.length ? { efforts: m.reasoning.supported_efforts } : {}),
+      ...(m.reasoning?.mandatory ? { mustReason: true } : {}),
+      ...(benchmark(m) !== undefined ? { score: benchmark(m) } : {}),
+      ...(m.expiration_date ? { expires: m.expiration_date } : {}),
+      ...(price ? { paid: true, price: Number(m.pricing?.completion) * 1e6 } : {}),
     }
   }
   const byLabel = (a: ModelInfo, b: ModelInfo) => a.label.localeCompare(b.label)
@@ -82,7 +104,8 @@ export function filterOpenRouterModels(list: OpenRouterModel[], paid = false): M
         })
         .sort(byLabel)
     : []
-  return [DEFAULT_MODELS[0], ...free, ...others]
+  const best: ModelInfo[] = others.length ? [{ id: BEST_MODEL, label: "Auto (best)", hint: "A quick, cheap model for easy messages and a top one for hard ones", vision: true, paid: true }] : []
+  return [DEFAULT_MODELS[0], ...free, ...best, ...others]
 }
 
 /** The free chat models from OpenRouter's model list, Auto first. */

@@ -2,7 +2,6 @@
 // there are, editing pictures, transcribing and speaking. (Making pictures and videos is in
 // gallery.ts.) Most of these models are paid, so they need paid models unlocked (the passcode,
 // or your own key with credit); a few voices and a transcription model are free.
-import type OpenAI from "openai"
 import { type Clip, encodeWav, speechChunks } from "./audioops"
 import { addPicture, imagesNow } from "./gallery"
 import { type ImageModel, type ImageOptions, imageModelsFrom, imageRequests, type PriceLine, type RawImageModel, type RawVideoModel, type RawVoiceModel, speechParts, type VideoModel, videoModelsFrom, type VoiceModel, voiceModelsFrom } from "./mediaspec"
@@ -111,6 +110,7 @@ async function listenByChat(model: string, data: string, signal?: AbortSignal) {
       },
     ],
     model: { id: model },
+    level: "quick",
     // Straight through, not as a background job: the recording is large and this is quick.
     credentials: settings,
     signal: signal ?? new AbortController().signal,
@@ -146,7 +146,7 @@ export async function speak(text: string, model: VoiceModel, o: { voice?: string
 }
 
 /** One complete answer from the current chat model (no streaming UI needed). */
-export async function ask(system: string, user: string | OpenAI.Chat.ChatCompletionContentPart[], signal?: AbortSignal) {
+export async function ask(system: string, user: string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[], signal?: AbortSignal) {
   let text = ""
   await streamChat({
     messages: [
@@ -157,6 +157,7 @@ export async function ask(system: string, user: string | OpenAI.Chat.ChatComplet
     credentials: settings,
     signal: signal ?? new AbortController().signal,
     events: { text: (d) => (text += d), thinking: () => {}, servedBy: () => {} },
+    level: "normal",
   })
   return text
 }

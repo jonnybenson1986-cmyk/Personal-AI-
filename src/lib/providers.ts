@@ -1,14 +1,20 @@
-// Talks to OpenRouter, the AI behind the site, with the official `openai` SDK, through the
-// site's edge proxy (which adds the site's key when the app has none). Normalizes the stream
-// into StreamEvents.
-import OpenAI from "openai"
-import { type ChatMessage, fitMessages, inputBudget } from "./history"
-import { AUTO_MODEL, DEFAULT_MODELS, filterOpenRouterModels, modelLabel, type OpenRouterModel } from "./models"
-import { freeFallback } from "../../netlify/shared/proxy.ts"
+// Asking the AI (OpenRouter, through the site's proxy) for an answer: as a job on the site's
+// server when it can, so it finishes with the app closed, or straight from here when it can't.
+// Both run the same code (netlify/shared/chat.ts). Also the model list and what's unlocked.
+import { type Effort, modelCaller, modelParams } from "../../netlify/shared/caller.ts"
+import { CHAT_ROUNDS, type ChatTarget, type Handover, runChat } from "../../netlify/shared/chat.ts"
+import { charBudget } from "../../netlify/shared/orchestrate.ts"
+import { freeFallback, OWN_KEY_REFUSED, SITE_KEY_REFUSED } from "../../netlify/shared/proxy.ts"
+import { note } from "../../netlify/shared/toolloop.ts"
+import type { ChatMessage } from "./history"
 import { followJob, JobError, restartEvents, startJob } from "./jobs"
+import { AUTO_MODEL, contextWindow, DEFAULT_MODELS, filterOpenRouterModels, modelLabel, type OpenRouterModel } from "./models"
+import { ownKeyRefused, setOwnKeyState } from "./route"
+import { effortFor, isAuto, type Level, pickModels, triage } from "./router"
 import { hasImages, visionModel } from "./routing"
-import { findTool } from "./tools"
-import type { Conversation, ModelInfo, ModelRef, StreamEvents, StreamResult, Turn } from "./types"
+import { toolSpecs } from "./chattools"
+import { runTool, type ToolContext } from "./toolrun"
+import type { ModelInfo, ModelRef, ReplyProgress, Steps, StreamEvents, StreamResult } from "./types"
 
 export interface Credentials {
   openrouterKey: string
@@ -23,72 +29,248 @@ export interface JobHooks {
   started(id: string): void
 }
 
-// With a key from Settings the SDK sends it and the proxy passes it on; without one, the
-// placeholder asks the proxy to use the site's own key (free models only).
 const PLACEHOLDER_KEY = "set-on-server"
 
-export function client(c: Credentials) {
-  return new OpenAI({
-    baseURL: `${location.origin}/api/openrouter/v1`,
-    apiKey: c.openrouterKey.trim() || PLACEHOLDER_KEY,
-    defaultHeaders: !c.openrouterKey.trim() && c.sitePass ? { "x-site-pass": c.sitePass } : undefined,
-    dangerouslyAllowBrowser: true,
-    maxRetries: 1,
-  })
+/** The key saved on this device, unless OpenRouter has refused it. */
+const ownKey = (c: Credentials) => (ownKeyRefused() ? "" : c.openrouterKey.trim())
+
+/** This device's own key, or its pass for the site's; the proxy uses the site's key when there's neither. */
+export function authHeaders(c: Credentials) {
+  const own = ownKey(c)
+  return { authorization: `Bearer ${own || PLACEHOLDER_KEY}`, ...(!own && c.sitePass ? { "x-site-pass": c.sitePass } : {}) }
 }
 
-export interface StreamRequest {
-  conversation: Conversation
-  history: Turn[]
-  current: Turn
-  model: ModelRef
-  credentials: Credentials
-  signal: AbortSignal
-  events: StreamEvents
-  job?: JobHooks
-  /** Tokens the conversation may use (see inputBudget); older turns beyond it are left out. */
-  budget?: number
-}
-
-// OpenRouter extends chat-completion chunks with reasoning text and in-stream errors.
-interface Chunk {
-  model?: string
-  error?: { message?: string; code?: string | number }
-  choices?: {
-    finish_reason?: string | null
-    delta?: { content?: string | null; reasoning?: string | null; reasoning_details?: { type: string; text?: string; summary?: string }[] }
-  }[]
-}
-
-// The last model list loaded, to tell which models can see pictures.
+// The last model list loaded, to tell what each model can do.
 let listed: ModelInfo[] = DEFAULT_MODELS
 
-export async function streamReply(req: StreamRequest): Promise<StreamResult> {
-  const messages = fitMessages(req.conversation.system, req.history, req.current, req.model, req.budget ?? inputBudget(), req.conversation.summary).messages
+/** Whether a model the user picked can use tools (the app only picks ones that can). */
+export const canUseTools = (model: ModelRef) => isAuto(model.id) || listed.find((m) => m.id === model.id)?.tools !== false
+
+/** Tokens the models for a choice can take in: the smallest of them, since any may answer. */
+export function windowOf(model: ModelRef, level: Level = "normal") {
+  if (!isAuto(model.id)) return contextWindow(model.id)
+  const sizes = pickModels(model.id, level, {}, listed).flatMap((id) => (id === AUTO_MODEL ? [] : (contextWindow(id) ?? [])))
+  return sizes.length ? Math.min(...sizes) : contextWindow(model.id)
+}
+
+export interface Choice {
+  models: string[]
+  effort?: Effort
+  /** Said under the reply when another model had to stand in. */
+  notice?: string
+}
+
+/** Turns what the user picked into the models to ask, first choice first, and how hard they should think. */
+export function chooseModels(model: ModelRef, level: Level, needs: { tools?: boolean; vision?: boolean; tokens?: number }): Choice {
+  if (isAuto(model.id)) {
+    const models = pickModels(model.id, level, needs, listed)
+    return { models, effort: effortFor(level, models[0], listed) }
+  }
   // A picture sent to a model that can't see would fail ("no endpoints support image input"),
   // so that message goes to one that can, and the reply says so.
-  const swap = hasImages(messages) ? visionModel(req.model, listed, AUTO_MODEL) : undefined
-  const result = await streamChat({
-    messages,
-    model: swap ?? req.model,
-    credentials: req.credentials,
-    signal: req.signal,
-    events: req.events,
-    // OpenRouter's reasoning control; models that don't reason ignore it.
-    reasoning: !!findTool(req.current.tool)?.reasoning,
-    job: req.job,
-  })
-  if (!swap) return result
-  const note = `${modelLabel(req.model, listed)} can't see pictures, so ${modelLabel(swap, listed)} answered this one.`
-  return { ...result, notice: [note, result.notice].filter(Boolean).join(" ") }
+  const swap = needs.vision ? visionModel(model, listed, AUTO_MODEL) : undefined
+  const id = (swap ?? model).id
+  return {
+    models: freeFallback(id).models ?? [id],
+    effort: effortFor(level, id, listed),
+    ...(swap ? { notice: `${modelLabel(model, listed)} can't see pictures, so ${modelLabel(swap, listed)} answered this one.` } : {}),
+  }
+}
+
+/** The HTTP status of a failed request, wherever it was made (JobError, ApiError or ModelError). */
+function statusOf(e: unknown) {
+  const x = e as { status?: unknown; code?: unknown } | null | undefined
+  return x?.status ?? x?.code
+}
+
+/**
+ * Runs something that needs a key. If OpenRouter refuses the one saved on this device (it was
+ * deleted, say), that key is set aside and it's run again with the site's: a stale key
+ * shouldn't stop what would work without it.
+ */
+export async function withKey<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (e) {
+    if (statusOf(e) !== 401 || !(e instanceof Error) || !e.message.includes(OWN_KEY_REFUSED)) throw e
+    setOwnKeyState("refused")
+    return run()
+  }
+}
+
+/** Said under the reply during which a refused key was set aside. */
+const KEY_SET_ASIDE = "OpenRouter refused the key saved on this device, so this used the site's. Replace yours, or clear it, in Settings."
+
+let checkedKey = ""
+/** Asks OpenRouter whether the key saved on this device works. Costs nothing. */
+export async function checkOwnKey(c: Credentials) {
+  const key = c.openrouterKey.trim()
+  if (key !== checkedKey) setOwnKeyState("unchecked")
+  checkedKey = key
+  if (!key.startsWith("sk-or-")) return
+  // A key already known to be bad stays set aside while it's looked at again.
+  if (!ownKeyRefused()) setOwnKeyState("checking")
+  const res = await fetch("/api/openrouter/v1/key", { headers: { authorization: `Bearer ${key}` } }).catch(() => undefined)
+  if (key !== checkedKey) return
+  if (res?.ok) setOwnKeyState("works")
+  else if (res?.status === 401) setOwnKeyState("refused")
+  // Offline, or OpenRouter is having trouble: that says nothing about the key.
+  else if (!ownKeyRefused()) setOwnKeyState("unchecked")
 }
 
 /** Where and with which keys a reply can run on the server, unless background replies are off (see jobs.ts). */
 export function serverTarget(c: Credentials) {
   if (c.background === false) return undefined
-  return { where: { provider: "openrouter" as const }, secrets: { openrouterKey: c.openrouterKey.trim() || undefined, sitePass: c.sitePass || undefined } }
+  return { where: { provider: "openrouter" as const }, secrets: { openrouterKey: ownKey(c) || undefined, sitePass: c.sitePass || undefined } }
 }
 
+/** One stretch of an answer: everything the model does before it's finished or needs this device. */
+export interface Stretch {
+  messages: unknown[]
+  models: string[]
+  effort?: Effort
+  /** Names of tools the model may use (chattools.ts). */
+  tools?: string[]
+  check?: boolean
+  search?: boolean
+}
+
+interface StretchRequest extends Stretch {
+  credentials: Credentials
+  signal: AbortSignal
+  events: StreamEvents
+  job?: JobHooks
+  context?: ToolContext
+}
+
+/** Runs one stretch, on the server if it can. */
+async function stretch(req: StretchRequest): Promise<StreamResult & { handover?: Handover }> {
+  const [model, ...others] = req.models
+  const tools = toolSpecs(req.tools ?? [])
+  const context = contextWindow(model)
+  const target = req.job && serverTarget(req.credentials)
+  if (target) {
+    const id = await startJob(
+      {
+        input: {
+          ...target.where,
+          model,
+          ...(others.length ? { models: req.models } : {}),
+          messages: req.messages,
+          ...(req.effort ? { effort: req.effort } : {}),
+          ...(tools.length ? { tools } : {}),
+          ...(req.check ? { check: true } : {}),
+          ...(req.search ? { search: true } : {}),
+          ...(context ? { context } : {}),
+        },
+        secrets: target.secrets,
+      },
+      req.signal,
+    )
+    if (id) {
+      req.job!.started(id)
+      return followJob(id, req.events, req.signal)
+    }
+  }
+  return here(req)
+}
+
+/** The same work from the app itself, streamed through the proxy. */
+async function here(req: StretchRequest): Promise<StreamResult & { handover?: Handover }> {
+  const [model, ...others] = req.models
+  const into: ChatTarget = { text: "", thinking: "" }
+  const sent = { text: 0, thinking: 0, rev: 0, served: "" }
+  // Passes on what's new since last time.
+  const show = async () => {
+    if ((into.rev ?? 0) !== sent.rev) {
+      sent.rev = into.rev ?? 0
+      sent.text = 0
+      req.events.restart?.()
+    }
+    if (into.servedBy && into.servedBy !== sent.served) req.events.servedBy((sent.served = into.servedBy))
+    if (into.thinking.length > sent.thinking) req.events.thinking(into.thinking.slice(sent.thinking))
+    if (into.text.length > sent.text) req.events.text(into.text.slice(sent.text))
+    sent.thinking = into.thinking.length
+    sent.text = into.text.length
+    req.events.steps?.({ activity: into.activity, sources: into.sources, checking: !!into.checking })
+  }
+  const call = modelCaller({
+    post: (body) => fetch("/api/openrouter/v1/chat/completions", { method: "POST", headers: { ...authHeaders(req.credentials), "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal: req.signal }),
+    params: modelParams(model, others, req.effort),
+    search: req.search,
+    signal: req.signal,
+    progress: show,
+    patience: 8,
+  })
+  await runChat({ messages: req.messages, tools: toolSpecs(req.tools ?? []), check: req.check, budget: charBudget(contextWindow(model)) }, into, {
+    call,
+    changed: show,
+    use: async (c, args) => (req.context ? runTool(c, args, req.context) : { text: "Error: that isn't available here." }),
+  })
+  await show()
+  return { notice: into.notice }
+}
+
+export interface ReplyRequest extends Stretch {
+  credentials: Credentials
+  signal: AbortSignal
+  events: StreamEvents
+  job?: JobHooks
+  context: ToolContext
+  /** Where to go on from, when the app closed partway, and a job that was running for it. */
+  progress?: ReplyProgress
+  resume?: { job: string; clear(): void }
+  /** Called with how far it's got whenever that changes, to be saved. */
+  keep?(progress: ReplyProgress): void
+}
+
+/** A chat reply: stretches of work by the model, with this device looking things up in between. */
+export async function reply(req: ReplyRequest): Promise<StreamResult> {
+  const refused = ownKeyRefused()
+  let { resume } = req
+  let at: ReplyProgress = req.progress ?? { trail: [], activity: [], sources: [] }
+  // Each stretch reports its own steps; they're shown after the ones from before it.
+  let shown = { activity: at.activity, sources: at.sources }
+  const steps = (s: Steps) => {
+    shown = { activity: [...at.activity, ...(s.activity ?? [])], sources: [...at.sources, ...(s.sources ?? []).filter((x) => !at.sources.some((y) => y.url === x.url))] }
+    req.events.steps?.({ ...shown, checking: s.checking })
+  }
+  const events: StreamEvents = { ...req.events, steps }
+
+  // The model's own limits end this; the count here only guards against a fault.
+  for (let i = 0; i <= CHAT_ROUNDS + 2; i++) {
+    if (!at.handover) {
+      const result = await withKey((): Promise<StreamResult & { handover?: Handover }> => {
+        const running = resume
+        resume = undefined
+        return running ? followJob(running.job, restartEvents(events, running.clear), req.signal) : stretch({ ...req, events, messages: [...req.messages, ...at.trail] })
+      })
+      if (!result.handover) return { notice: together(result.notice, !refused && ownKeyRefused() && KEY_SET_ASIDE) }
+      at = { trail: at.trail, ...shown, handover: result.handover }
+      req.keep?.(at)
+    }
+    const { calls, messages } = at.handover!
+    const found = await Promise.all(calls.map(async (c) => ({ id: c.id, result: await runTool(c, argsOf(c.args), req.context) })))
+    const did = { text: "", activity: [...at.activity], sources: [...at.sources] }
+    for (const f of found) note(did, f.result)
+    at = { trail: [...at.trail, ...messages, ...found.map((f) => ({ role: "tool", tool_call_id: f.id, content: f.result.text }))], activity: did.activity, sources: did.sources }
+    req.keep?.(at)
+    events.restart?.()
+    steps({})
+  }
+  throw new Error("The assistant kept looking things up without answering. Try asking again, or pick another model.")
+}
+
+/** A call's arguments. They were checked before it was handed over, so there's nothing to explain here. */
+function argsOf(json: string): Record<string, unknown> {
+  try {
+    return JSON.parse(json || "{}") as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+const together = (...notes: (string | false | undefined)[]) => notes.filter(Boolean).join(" ") || undefined
 
 interface ChatRequest {
   messages: ChatMessage[]
@@ -96,69 +278,27 @@ interface ChatRequest {
   credentials: Credentials
   signal: AbortSignal
   events: StreamEvents
-  reasoning?: boolean
+  /** How much thought it needs (router.ts). */
+  level: Level
   job?: JobHooks
 }
 
 /**
- * Streams one chat completion. With `job` hooks it runs on the server when it can, so it
+ * Streams one answer, with no tools. With `job` hooks it runs on the server when it can, so it
  * finishes even if the app closes; the caller saves the id and calls `resumeChat` later.
  */
 export async function streamChat(req: ChatRequest): Promise<StreamResult> {
-  const target = req.job && serverTarget(req.credentials)
-  if (target) {
-    const id = await startJob({ input: { ...target.where, model: req.model.id, messages: req.messages, reasoning: req.reasoning }, secrets: target.secrets }, req.signal)
-    if (id) {
-      req.job!.started(id)
-      return followJob(id, req.events, req.signal)
-    }
-  }
-  const stream = await client(req.credentials)
-    .chat.completions.create(
-      {
-        model: req.model.id,
-        messages: req.messages as OpenAI.Chat.ChatCompletionMessageParam[],
-        stream: true,
-        // A busy free model falls back to OpenRouter's free router instead of failing.
-        ...freeFallback(req.model.id),
-        // OpenRouter's reasoning control; models that don't reason ignore it.
-        ...(req.reasoning ? { reasoning: { effort: "high" } } : {}),
-      } as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
-      { signal: req.signal },
-    )
-
-  let served = false
-  let answered = false
-  let notice: string | undefined
-  for await (const raw of stream) {
-    const chunk = raw as unknown as Chunk
-    // Errors after the stream started arrive as a chunk with an `error` field.
-    if (chunk.error) throw new Error(chunk.error.message ?? "The model stopped with an error.")
-    if (!served && chunk.model) {
-      served = true
-      req.events.servedBy(chunk.model)
-    }
-    const choice = chunk.choices?.[0]
-    const delta = choice?.delta
-    if (delta?.reasoning) req.events.thinking(delta.reasoning)
-    else for (const d of delta?.reasoning_details ?? []) if (d.text ?? d.summary) req.events.thinking(d.text ?? d.summary ?? "")
-    if (delta?.content) {
-      answered ||= delta.content.trim() !== ""
-      req.events.text(delta.content)
-    }
-    if (choice?.finish_reason === "length") notice = "The response hit the length limit."
-    if (choice?.finish_reason === "error") throw new Error("The model stopped with an error. Try again or pick another model.")
-  }
-  // Nothing at all isn't a reply (the server's jobs check this too).
-  if (!answered) throw new Error("The model answered with nothing. Try again, or pick another model.")
-  return { notice }
+  const refused = ownKeyRefused()
+  const { models, effort, notice } = chooseModels(req.model, req.level, { vision: hasImages(req.messages) })
+  const result = await withKey(() => stretch({ messages: req.messages, models, effort, credentials: req.credentials, signal: req.signal, events: req.events, job: req.job }))
+  return { notice: together(notice, result.notice, !refused && ownKeyRefused() && KEY_SET_ASIDE) }
 }
 
 /**
  * Picks up a reply that was running on the server (after the app was closed, say). It comes
  * from the start again, so `clear` is called to drop the partial copy first.
  */
-export function resumeChat(id: string, credentials: Credentials, events: StreamEvents, signal: AbortSignal, clear: () => void) {
+export function resumeChat(id: string, _credentials: Credentials, events: StreamEvents, signal: AbortSignal, clear: () => void): Promise<StreamResult> {
   return followJob(id, restartEvents(events, clear), signal)
 }
 
@@ -166,7 +306,7 @@ export function resumeChat(id: string, credentials: Credentials, events: StreamE
 export let lastOpenRouterModels: OpenRouterModel[] = []
 
 /** Whether these are the user's own OpenRouter key, which can pay for any model. */
-export const ownOpenRouterKey = (c?: Credentials) => !!c?.openrouterKey?.trim().startsWith("sk-or-")
+export const ownOpenRouterKey = (c?: Credentials) => !ownKeyRefused() && !!c?.openrouterKey?.trim().startsWith("sk-or-")
 
 /** Whether paid models can be used: the user's own key, or the site's key unlocked with the passcode. */
 export const paidModels = (c?: Credentials) => ownOpenRouterKey(c) || !!c?.sitePass
@@ -210,17 +350,26 @@ export async function unlockPaid(passcode: string) {
   return body.pass
 }
 
+const OWN_KEY_HELP = "OpenRouter refused the key saved on this device: it may have been deleted or mistyped. Replace it, or clear it, in Settings → Your own OpenRouter key."
+
 export function errorMessage(error: unknown) {
-  let message = error instanceof Error ? error.message : String(error)
-  if (error instanceof OpenAI.APIError || error instanceof JobError) {
-    if (error instanceof OpenAI.APIError) {
-      const body = error.error as { error?: { message?: string }; message?: string } | undefined
-      message = body?.error?.message ?? body?.message ?? error.message
+  const message = error instanceof Error ? error.message : String(error)
+  const status = statusOf(error)
+  if (status === 401) {
+    if (message.includes(OWN_KEY_REFUSED)) return OWN_KEY_HELP
+    if (message.includes(SITE_KEY_REFUSED)) {
+      const ends = message.match(/ends in "(\w+)"/)?.[1]
+      return `OpenRouter refused this site's own key${ends ? `, the one ending in ${ends}` : ""}. If you've already put a newer key in OPENROUTER_API_KEY on Netlify, deploy the site again so it's used (Deploys → Trigger deploy). If not, create one at openrouter.ai, put it there and deploy. Until then, you can add a key in Settings.`
     }
-    if (error.status === 401 && !/Settings/.test(message)) return "OpenRouter didn't accept the key. Check it in Settings → OpenRouter key."
-    if (error.status === 402 || /insufficient credits|more credits/i.test(message))
-      return "That model needs credit on the OpenRouter account. Add some at openrouter.ai → Credits, or pick a free model."
-    if (error.status === 429) return "Free-model limit reached for now. Wait a minute, or try another model. (Free models allow about 20 messages a minute and 50 a day.)"
+    // The site has no key to fall back on either.
+    return ownKeyRefused() ? OWN_KEY_HELP : message
+  }
+  if (status === 403 && ownKeyRefused() && /free models|paid/i.test(message)) return "OpenRouter refused the key saved on this device, and the site's own key only covers free models. Put a working key in Settings, or pick a free model."
+  if (status === 402 || /insufficient credits|more credits/i.test(message)) return "That model needs credit on the OpenRouter account. Add some at openrouter.ai → Credits, or pick a free model."
+  if (status === 429) {
+    if (/per.?day|daily/i.test(message)) return "Today's free messages are used up. OpenRouter allows 50 a day, or 1,000 once $10 of credit has been bought, and starts again at midnight UTC."
+    if (/free/i.test(message)) return "That's the most free messages for one minute (about 20). Wait a minute and try again."
+    return "The model is busy right now. Wait a minute and try again, or pick another model."
   }
   // Some free models are only offered to accounts that allow providers to use prompts.
   if (/data policy|privacy/i.test(message))
@@ -228,7 +377,4 @@ export function errorMessage(error: unknown) {
   return message
 }
 
-
-export function isAbort(error: unknown) {
-  return error instanceof OpenAI.APIUserAbortError || (error instanceof DOMException && error.name === "AbortError")
-}
+export const isAbort = (error: unknown) => error instanceof DOMException && error.name === "AbortError"

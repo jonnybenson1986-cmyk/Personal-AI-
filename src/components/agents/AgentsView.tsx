@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { MAX_MEMBERS } from "../../../netlify/shared/team.ts"
-import { agency, type AgentTask, assign, canCarryOn, carryOn, forgetAll, forgetNote, keepNote, loadBrief, loadIndex, markSeen, removeTask, reportOf, stopTask, type TaskStep } from "../../lib/agency"
+import { agency, type AgentTask, assign, canCarryOn, carryOn, loadBrief, loadIndex, markSeen, removeTask, reportOf, stopTask, type TaskStep } from "../../lib/agency"
 import { type AgentInfo, searchAgents, TEAMS, toolNotes } from "../../lib/agents"
 import { download } from "../../lib/canvas"
 import { parseFileChanges } from "../../lib/changes"
@@ -9,6 +9,7 @@ import { setView } from "../../lib/view"
 import { Modal } from "../Dialogs"
 import { Enhance } from "../Enhance"
 import { Markdown } from "../Markdown"
+import { MemoryNotes } from "../Memory"
 import { ModelPicker } from "../ModelPicker"
 import { IconBot, IconChat, IconCopy, IconDownload, IconMenu, IconStop, IconTrash, IconX } from "../icons"
 
@@ -262,48 +263,16 @@ const STATUS: Record<AgentTask["status"], string> = { preparing: "Getting readyâ
 
 const isWork = (s: TaskStep) => (s.kind ?? "work") === "work"
 
-/** What agents remember between tasks, for the user to see, add to and remove. */
+/** What agents remember between tasks. The same notes are in Settings, since Chat uses them too. */
 function Memory() {
-  const [text, setText] = createSignal("")
   return (
     <details class="omni-card memory">
       <summary>
         <strong>Memory</strong>
-        <span class="small-text muted">{agency.notes.length ? `${agency.notes.length} note${agency.notes.length === 1 ? "" : "s"} for future tasks` : "Things agents should know every time"}</span>
+        <span class="small-text muted">{agency.notes.length ? `${agency.notes.length} note${agency.notes.length === 1 ? "" : "s"} for future tasks and chats` : "Things the AI should know every time"}</span>
       </summary>
-      <p class="small-text muted">Agents see these notes, and the results of your last few tasks, when you give them something new. They can add notes too. Kept on this device.</p>
-      <form
-        class="inline"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (text().trim()) keepNote(text())
-          setText("")
-        }}
-      >
-        <input class="text-input" placeholder="e.g. My shop is in Manchester and sells vintage lamps" aria-label="New note" value={text()} onInput={(e) => setText(e.currentTarget.value)} />
-        <button class="button ghost" type="submit" disabled={!text().trim()}>
-          Add
-        </button>
-      </form>
-      <ul class="memory-list">
-        <For each={agency.notes}>
-          {(n) => (
-            <li>
-              <span>
-                {n.text} <small class="muted">{n.from === "you" ? "from you" : "from an agent"}</small>
-              </span>
-              <button class="icon-button small" aria-label="Forget this" title="Forget" onClick={() => forgetNote(n.id)}>
-                <IconX />
-              </button>
-            </li>
-          )}
-        </For>
-      </ul>
-      <Show when={agency.notes.length > 1}>
-        <button class="link-button" onClick={() => confirm("Forget every note?") && forgetAll()}>
-          Forget everything
-        </button>
-      </Show>
+      <p class="small-text muted">Agents see these notes, and the results of your last few tasks, when you give them something new. Chat sees the notes too. Either can add to them. Kept on this device.</p>
+      <MemoryNotes />
     </details>
   )
 }

@@ -54,7 +54,18 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
           </div>
         </Show>
       </Show>
-      <Show when={r().status === "streaming" && !r().text && !r().thinking}>
+      <Show when={r().activity?.length}>
+        <ul class="steps-taken" aria-label="What it did">
+          <For each={r().activity}>
+            {(a) => (
+              <li>
+                <IconCheck /> {a}
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={r().status === "streaming" && !r().text && (!r().thinking || !!r().activity?.length)}>
         <div class="typing" aria-label="Waiting for response">
           <span />
           <span />
@@ -63,6 +74,29 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
       </Show>
       <Show when={r().text}>
         <Markdown text={r().text} />
+      </Show>
+      <Show when={r().checking}>
+        <p class="small-text shimmer" role="status">
+          Checking the answer…
+        </p>
+      </Show>
+      <Show when={r().sources?.length && r().status !== "streaming"}>
+        <details class="sources">
+          <summary>
+            {r().sources!.length} source{r().sources!.length === 1 ? "" : "s"}
+          </summary>
+          <ol>
+            <For each={r().sources}>
+              {(s) => (
+                <li>
+                  <a href={/^https?:/i.test(s.url) ? s.url : undefined} target="_blank" rel="noopener noreferrer">
+                    {s.title}
+                  </a>
+                </li>
+              )}
+            </For>
+          </ol>
+        </details>
       </Show>
       <PushCard reply={r()} repo={props.turn.repo} convId={props.convId} />
       <Show when={r().error}>

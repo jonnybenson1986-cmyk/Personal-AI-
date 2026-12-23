@@ -4055,3 +4055,105 @@ video.media-full {
     max-width: 84px;
   }
 }
+
+/* Chat: thinking level, steps taken, sources */
+
+.think {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-2);
+}
+
+.think.on {
+  border-color: var(--accent-ai);
+  color: var(--accent-ai);
+}
+
+.think:focus-within {
+  outline: 2px solid var(--text-3);
+  outline-offset: 2px;
+}
+
+.think select {
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.think option {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.menu button:disabled {
+  opacity: 0.55;
+}
+
+.menu button > svg:last-child:not(:first-child) {
+  margin-left: auto;
+  color: var(--accent-ai);
+}
+
+.steps-taken {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.steps-taken li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.steps-taken svg {
+  flex-shrink: 0;
+  width: 13px;
+  margin-top: 3px;
+  color: var(--ok);
+}
+
+.sources a {
+  overflow-wrap: anywhere;
+}
+
+.key-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.ok-text {
+  color: var(--ok);
+}
+
+.field .memory-list {
+  margin-top: 6px;
+}
+
+.toast {
+  max-width: calc(100vw - 24px);
+  width: max-content;
+}
+
+.toast > .button {
+  flex-shrink: 0;
+}

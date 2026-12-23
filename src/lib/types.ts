@@ -11,6 +11,19 @@ export interface ModelInfo extends ModelRef {
   context?: number
   /** Billed per message (only offered with the user's own OpenRouter key). */
   paid?: boolean
+  /** Dollars per million tokens written. */
+  price?: number
+  /** Can use tools; undefined when the list doesn't say. */
+  tools?: boolean
+  /** Can think before answering, and the levels it can be asked for. */
+  reasons?: boolean
+  efforts?: string[]
+  /** Always thinks: it can't be told not to. */
+  mustReason?: boolean
+  /** Average benchmark score (higher is better). */
+  score?: number
+  /** The date it's being withdrawn. */
+  expires?: string
 }
 
 export interface Attachment {
@@ -34,9 +47,40 @@ export interface Reply {
   error?: string
   /** The server job generating this reply, so it can be picked up again after the app closes. */
   job?: string
+  /** How it's being answered, kept while it runs so it can carry on after the app closes. */
+  route?: Route
+  progress?: ReplyProgress
+  /** What the assistant did on the way: "Read example.com", "Calculated". */
+  activity?: string[]
+  /** Pages the answer drew on. */
+  sources?: { title: string; url: string }[]
+  /** The answer is written and being looked over. */
+  checking?: boolean
   /** Set once this reply's file changes were pushed to GitHub. */
   pushed?: { commitUrl: string; branchUrl: string; branch: string; pullRequestUrl?: string }
   createdAt: number
+}
+
+/** How far a reply has got, kept while it runs so it can go on from here if the app closes. */
+export interface ReplyProgress {
+  /** Lookups so far, to go back to the model with the next part. */
+  trail: unknown[]
+  /** Steps shown from before the part being worked on. */
+  activity: string[]
+  sources: { title: string; url: string }[]
+  /** Lookups asked for but not made yet. */
+  handover?: { calls: { id: string; name: string; args: string }[]; messages: unknown[] }
+}
+
+/** Decisions made about a message before it's answered. */
+export interface Route {
+  level: "quick" | "normal" | "deep"
+  /** First choice first. */
+  models: string[]
+  effort?: string
+  tools: string[]
+  check: boolean
+  search: boolean
 }
 
 export interface RepoTarget {
@@ -63,8 +107,12 @@ export interface Turn {
 export interface Conversation {
   id: string
   title: string
-  /** Fixed when the chat starts. */
+  /** The user's own instructions, fixed when the chat starts. */
   system: string
+  /** An agent's brief, for a chat with one from the Agents screen. */
+  persona?: string
+  /** The assistant may open the user's Cowork files in this chat. */
+  cowork?: boolean
   /** One model for a normal chat, two for side-by-side compare. */
   models: ModelRef[]
   /** The GitHub repo connected to this chat, if any. */
@@ -91,6 +139,14 @@ export interface Settings {
   models: ModelRef[]
   /** Generate replies on the site's server, so they finish even if the app is closed. */
   background: boolean
+  /** How hard the assistant thinks: by message, or always one way. */
+  thinking?: "auto" | "quick" | "deep"
+  /** Let the assistant look things up and save files (default on). */
+  lookups?: boolean
+  /** Let the assistant keep and use notes about the user (default on). */
+  memory?: boolean
+  /** Let the assistant search the web, which OpenRouter bills for (default off). */
+  search?: boolean
   /** Agents plan before they start and check the result (default on). */
   agentPlan?: boolean
   /** Code AI checks its files and fixes problems it finds (default on). */
@@ -103,6 +159,16 @@ export interface StreamEvents {
   text(delta: string): void
   thinking(delta: string): void
   servedBy(model: string): void
+  /** The text so far is being replaced: clear it. */
+  restart?(): void
+  /** What's been done on the way to the answer, whole each time. */
+  steps?(s: Steps): void
+}
+
+export interface Steps {
+  activity?: string[]
+  sources?: { title: string; url: string }[]
+  checking?: boolean
 }
 
 export interface StreamResult {

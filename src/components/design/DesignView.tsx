@@ -163,6 +163,7 @@ export default function DesignView(props: { onMenu: () => void }) {
           { role: "user", content: designRequest(k, instruction, current) },
         ],
         model: settings.models[0],
+        level: "normal",
         credentials: settings,
         signal,
         events,

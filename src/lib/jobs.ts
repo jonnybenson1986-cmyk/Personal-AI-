@@ -1,8 +1,11 @@
 // Replies generated on the server (see netlify/shared/jobs.ts), so they finish even when the
 // app is closed. Starting one returns an id the caller saves; following it reads the progress
 // and turns it into the same text/thinking events a live stream gives.
+import type { Effort } from "../../netlify/shared/caller.ts"
+import type { Handover } from "../../netlify/shared/chat.ts"
 import type { TeamStep } from "../../netlify/shared/orchestrate.ts"
 import type { Team } from "../../netlify/shared/team.ts"
+import type { ToolSpec } from "../../netlify/shared/toolloop.ts"
 import type { StreamEvents, StreamResult } from "./types"
 
 /** A failed job, with the upstream HTTP status when there was one. */
@@ -19,8 +22,13 @@ export interface JobStart {
   input: {
     provider: "openrouter"
     model: string
+    models?: string[]
     messages: unknown[]
-    reasoning?: boolean
+    effort?: Effort
+    tools?: ToolSpec[]
+    check?: boolean
+    search?: boolean
+    context?: number
     team?: Team
   }
   secrets: { openrouterKey?: string; sitePass?: string }
@@ -64,6 +72,11 @@ interface Progress {
   code?: number
   steps?: TeamStep[]
   memory?: string[]
+  rev?: number
+  activity?: string[]
+  sources?: { title: string; url: string }[]
+  checking?: boolean
+  handover?: Handover
 }
 
 /**
@@ -80,6 +93,8 @@ export function restartEvents(events: StreamEvents, clear: () => void): StreamEv
     text: (d) => (once(), events.text(d)),
     thinking: (d) => (once(), events.thinking(d)),
     servedBy: (m) => events.servedBy(m),
+    restart: () => events.restart?.(),
+    steps: (s) => events.steps?.(s),
   }
 }
 
@@ -112,10 +127,11 @@ const QUEUE_LIMIT_MS = 2 * 60 * 1000
  * Follows a job until it ends, passing new text on as events. Stopping (the signal) cancels
  * the job on the server. Network failures are retried, since the job carries on regardless.
  */
-export async function followJob(id: string, events: StreamEvents, signal: AbortSignal, onSteps?: (steps: TeamStep[], memory?: string[]) => void): Promise<StreamResult> {
+export async function followJob(id: string, events: StreamEvents, signal: AbortSignal, onSteps?: (steps: TeamStep[], memory?: string[]) => void): Promise<StreamResult & { handover?: Handover }> {
   let text = 0
   let thinking = 0
-  let served = false
+  let rev = 0
+  let served: string | undefined
   let wait = 400
   const queuedSince = Date.now()
   const cancel = () => signal.reason !== DETACH && void fetch(`/api/jobs/${id}/cancel`, { method: "POST", keepalive: true }).catch(() => {})
@@ -128,7 +144,7 @@ export async function followJob(id: string, events: StreamEvents, signal: AbortS
       if (signal.aborted) throw abortError()
       let res: Response | undefined
       try {
-        res = await fetch(`/api/jobs/${id}?text=${text}&thinking=${thinking}`, { signal, cache: "no-store" })
+        res = await fetch(`/api/jobs/${id}?text=${text}&thinking=${thinking}&rev=${rev}`, { signal, cache: "no-store" })
       } catch (e) {
         if (signal.aborted) throw abortError()
         // Offline or a network blip: the job keeps going on the server, so try again soon.
@@ -143,17 +159,21 @@ export async function followJob(id: string, events: StreamEvents, signal: AbortS
       const p = (await res.json()) as Progress
       // A team's reports come whole each time (they're kept even if a later step fails).
       if (p.steps) onSteps?.(p.steps, p.memory)
-      if (!served && p.servedBy) {
-        served = true
-        events.servedBy(p.servedBy)
-      }
+      // A fallback, or a later part of the answer, can come from another model.
+      if (p.servedBy && p.servedBy !== served) events.servedBy((served = p.servedBy))
       if (p.thinking) events.thinking(p.thinking)
+      // The text was started again (after a lookup, or a correction): what came before goes.
+      if ((p.rev ?? 0) !== rev) {
+        rev = p.rev ?? 0
+        events.restart?.()
+      }
+      events.steps?.({ activity: p.activity, sources: p.sources, checking: !!p.checking })
       if (p.text) events.text(p.text)
       text = p.textLength
       thinking = p.thinkingLength
       if (p.status === "done") {
         forget()
-        return { notice: p.notice }
+        return { notice: p.notice, handover: p.handover }
       }
       if (p.status === "error") {
         forget()

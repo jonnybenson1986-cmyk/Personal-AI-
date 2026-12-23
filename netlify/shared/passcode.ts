@@ -4,6 +4,7 @@
 // every pass. Wrong guesses are limited per visitor and across the whole site.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import type { CounterStore } from "./limit.ts"
+import { siteKey } from "./proxy.ts"
 
 type Env = (name: string) => string | undefined
 
@@ -14,7 +15,7 @@ export const HOURLY_WRONG = 30
 
 function secret(env: Env) {
   const code = env("PAID_PASSCODE")?.trim()
-  const key = env("OPENROUTER_API_KEY")?.trim()
+  const key = siteKey(env)
   return code && key ? `${code}\u0000${key}` : undefined
 }
 

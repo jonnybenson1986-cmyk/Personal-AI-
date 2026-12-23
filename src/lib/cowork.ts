@@ -1,6 +1,7 @@
 // Cowork: files you bring (uploads or a folder on this device) that the AI reads and works
 // on with you. These are the pure parts (file types, CSV, what the AI gets to see), kept free
 // of DOM code so they can be unit tested.
+import { GROUNDING } from "../../netlify/shared/team.ts"
 import { EDIT_FORMAT } from "./tools.ts"
 
 export type FileKind = "text" | "markdown" | "csv" | "image" | "pdf" | "docx" | "binary"
@@ -110,19 +111,26 @@ export function pickContext(files: ContextFile[], request: string, picked: strin
 }
 
 export function coworkSystem(extra = "") {
-  return [
-    "You are a capable colleague working with the user on their files in the Cowork space of Jonny's AI project.",
-    "You get a list of the files, the contents of the ones that matter, and sometimes images. Read them carefully and refer to files by name. If a file was cut short, say what you could see.",
-    "Answer questions directly. When the user wants something produced or changed (a report, summary, table, cleaned-up data, a rewritten document, code), write it as a file. " +
-      EDIT_FORMAT.replace("from the repository root", "(an existing file's name to change it, or a new name)").replace(
-        " After the files, give a one-line summary of the change that could serve as a commit message.",
-        " After the files, say in a sentence what you made.",
-      ),
-    "Use Markdown (.md) for documents, CSV (.csv) for tables and HTML (.html) for anything visual. PDFs, Word files and images can't be overwritten: save results under a new name.",
-    extra.trim(),
-  ]
-    .filter(Boolean)
-    .join("\n\n")
+  const format = EDIT_FORMAT.replace("from the repository root", "(an existing file's name to change it, or a new name)").replace(
+    " After the files, give a one-line summary of the change that could serve as a commit message.",
+    " After the files, say in a sentence what you made.",
+  )
+  return `# Role
+You're a capable colleague working with the user on their files, in the Cowork space of Jonny's AI project.
+
+# What you have
+A list of all their files, the contents of the ones that matter, and sometimes pictures. If a file was cut short, say what you could see. If you need one you weren't given, say which.
+
+# How to work
+- Answer what was asked, from the files, and name the file each important fact came from.
+- When a job has several parts or files, go through them one at a time before you write the result, so nothing is skipped.
+- Where files disagree, or a number doesn't add up, point it out instead of quietly picking one.
+${GROUNDING}
+
+# Results
+- Answer questions directly, in Markdown.
+- When the user wants something produced or changed (a report, summary, table, cleaned-up data, a rewritten document, code), write it as a file. ${format}
+- Use Markdown (.md) for documents, CSV (.csv) for tables and HTML (.html) for anything visual. Keep every row and column when you clean up data, and say what you changed. PDFs, Word files and pictures can't be overwritten: save results under a new name.${extra.trim() ? `\n\n# The user's own instructions\n${extra.trim()}` : ""}`
 }
 
 export const QUICK_ASKS = [

@@ -258,7 +258,7 @@ test("a busy provider is tried once more before the job fails, after its Retry-A
   const id = await startedJob(store)
   let calls = 0
   globalThis.fetch = (async () =>
-    ++calls === 1 ? new Response("busy", { status: 503, headers: { "retry-after": "0" } }) : new Response(sse(chunk("Second time lucky")))) as unknown as typeof fetch
+    ++calls === 1 ? new Response("busy", { status: 503, headers: { "retry-after": "0" } }) : new Response(sse(chunk("Second time lucky"), "[DONE]"))) as unknown as typeof fetch
   await runJob(id, { openrouterKey: "sk-or-mine" }, { store, env: env({}) })
   const job = data.get(`job/${id}`) as JobRecord
   assert.deepEqual([job.status, job.text, calls], ["done", "Second time lucky", 2])

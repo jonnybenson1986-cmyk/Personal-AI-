@@ -9,8 +9,8 @@ import type { AgentIndex, AgentInfo } from "./agents"
 import { pickContext } from "./cowork"
 import { DETACH, followJob, startJob } from "./jobs"
 import { addNote, memoryBlock, mergeNotes, type Note } from "./memory"
-import { contextWindow } from "./models"
-import { errorMessage, isAbort, serverTarget, streamChat } from "./providers"
+import { chooseModels, errorMessage, isAbort, serverTarget, streamChat, windowOf, withKey } from "./providers"
+import { triage } from "./router"
 import { settings, uid } from "./store"
 
 export interface TaskStep {
@@ -223,12 +223,16 @@ async function run(id: string, team: Team) {
   const model = settings.models[0]
   try {
     edit(id, (t) => (t.status = "running"))
-    const target = serverTarget(settings)
-    const job = target && (await startJob({ input: { ...target.where, model: model.id, messages: [], team }, secrets: target.secrets }, signal))
-    if (job) {
+    // Agents' work is never small talk: at least the usual thought, more for a hard task.
+    const level = triage({ text: agency.tasks.find((t) => t.id === id)?.task ?? "" }).level === "deep" ? "deep" : "normal"
+    await withKey(async () => {
+      const target = serverTarget(settings)
+      const { models, effort } = chooseModels(model, level, { tools: team.tools })
+      const job = target && (await startJob({ input: { ...target.where, model: models[0], models, ...(effort ? { effort } : {}), messages: [], team }, secrets: target.secrets }, signal))
+      if (!job) return runHere(id, team, model, level, signal)
       edit(id, (t) => (t.job = job))
       await followJob(job, { text: () => {}, thinking: () => {}, servedBy: () => {} }, signal, (steps, memory) => applySteps(id, steps, memory))
-    } else await runHere(id, team, model, signal)
+    })
     finish(id, (t) => {
       t.status = "done"
       t.input = undefined
@@ -250,7 +254,7 @@ function failed(t: AgentTask, e: unknown) {
 }
 
 /** The same run in the app, without tools: used when the site has no server functions. */
-async function runHere(id: string, team: Team, model: { id: string }, signal: AbortSignal) {
+async function runHere(id: string, team: Team, model: { id: string }, level: "normal" | "deep", signal: AbortSignal) {
   const steps = newSteps({ ...team, tools: false })
   const show = () => applySteps(id, steps)
   const call: TeamDeps["call"] = async (messages, into) => {
@@ -258,6 +262,7 @@ async function runHere(id: string, team: Team, model: { id: string }, signal: Ab
       const result = await streamChat({
         messages: messages as Parameters<typeof streamChat>[0]["messages"],
         model,
+        level,
         credentials: settings,
         signal,
         events: {
@@ -283,7 +288,7 @@ async function runHere(id: string, team: Team, model: { id: string }, signal: Ab
   }
 }
 
-const context = () => contextWindow(settings.models[0].id)
+const context = () => windowOf(settings.models[0])
 
 /** Gives a task to one agent, or a team working in the order given. `follows` is a finished task to build on. */
 export async function assign(task: string, agents: AgentInfo[], opts: ContextOptions, follows?: AgentTask) {

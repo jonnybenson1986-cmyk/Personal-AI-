@@ -55,7 +55,7 @@ test("a failed check gets one round of fixes by the agent named, then a last che
 test("a plan or check that can't be made doesn't stop the work, but a refused key does", async () => {
   const team: Team = { task: "x", members: [members[0]], plan: true }
   const steps = newSteps(team)
-  await runTeam(team, steps, { call: script([new ModelError("Busy", 429), "Done", "I think it's fine"]).call, changed: () => {} })
+  await runTeam(team, steps, { call: script([new ModelError("Busy", 429), "Done", "I think it's fine", "Really, it's fine"]).call, changed: () => {} })
   assert.deepEqual(steps.map((s) => s.status), ["done", "done", "done"])
   assert.match(steps[0].notice!, /Couldn't make a plan.*Busy/)
   assert.match(steps[2].notice!, /clear answer/)

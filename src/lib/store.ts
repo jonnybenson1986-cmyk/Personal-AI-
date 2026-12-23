@@ -1,12 +1,17 @@
 import { createStore, produce, reconcile } from "solid-js/store"
 import { createSignal } from "solid-js"
 import { del, get, set } from "idb-keyval"
-import { fitMessages, type HistorySummary, inputBudget, summaryCovers, summaryRequest } from "./history"
-import { contextWindow, DEFAULT_SELECTION } from "./models"
-import { errorMessage, isAbort, resumeChat, streamChat, streamReply } from "./providers"
-import { linksToRead, pageSource } from "./routing"
+import { estimateTokens, fitMessages, type HistorySummary, inputBudget, pickReply, summaryCovers, summaryRequest } from "./history"
+import { toolNames } from "./chattools"
+import { notesFor } from "./memory"
+import { DEFAULT_SELECTION } from "./models"
+import { systemPrompt } from "./prompt"
+import { canUseTools, chooseModels, errorMessage, isAbort, paidModels, reply as ask, resumeChat, streamChat, windowOf } from "./providers"
+import { triage } from "./router"
+import { hasImages, linksToRead, pageSource } from "./routing"
 import { readPage } from "./web"
-import type { Attachment, Conversation, ModelRef, RepoTarget, Reply, Settings, Turn } from "./types"
+import type { Effort } from "../../netlify/shared/caller.ts"
+import type { Attachment, Conversation, ModelRef, RepoTarget, Reply, Route, Settings, StreamEvents, Turn } from "./types"
 
 const SETTINGS_KEY = "personal-ai:settings"
 const INDEX_KEY = "conversations"
@@ -62,12 +67,14 @@ export async function loadConversations() {
   const ids = ((await get<string[]>(INDEX_KEY)) ?? []) as string[]
   const list = (await Promise.all(ids.map((id) => get<Conversation>(convKey(id))))).filter(Boolean) as Conversation[]
   // A reply that was streaming in the app when it closed can't resume; one running on the server can.
-  const resumable: [string, string, string, string][] = []
+  const resumable: [string, string, string, string | undefined][] = []
   for (const c of list)
     for (const t of c.turns)
       for (const r of t.replies) {
         if (r.status !== "streaming") continue
-        if (r.job) resumable.push([c.id, t.id, r.id, r.job])
+        r.checking = undefined
+        // One between lookups has no job, but everything it needs to go on.
+        if (r.job || (r.route && r.progress)) resumable.push([c.id, t.id, r.id, r.job])
         else Object.assign(r, { status: r.text ? "stopped" : "error", error: r.text ? undefined : "Interrupted" })
       }
   setConversations(list.sort((a, b) => b.updatedAt - a.updatedAt))
@@ -157,7 +164,7 @@ function titleFrom(text: string, attachments: Attachment[]) {
 }
 
 /** Sends a message: starts a chat if needed, then streams one reply per selected model. */
-export function send(text: string, attachments: Attachment[], tool?: string, repo?: RepoTarget) {
+export function send(text: string, attachments: Attachment[], tool?: string, repo?: RepoTarget, cowork?: boolean) {
   let id = activeId()
   if (!id) {
     const now = Date.now()
@@ -166,7 +173,8 @@ export function send(text: string, attachments: Attachment[], tool?: string, rep
     const conv: Conversation = {
       id: uid(),
       title: persona ? `${persona.name}: ${titleFrom(text, attachments)}` : titleFrom(text, attachments),
-      system: persona ? [persona.system, settings.system.trim()].filter(Boolean).join("\n\n") : settings.system.trim(),
+      system: settings.system.trim(),
+      ...(persona ? { persona: persona.system } : {}),
       models: settings.models.map((m) => ({ ...m })),
       turns: [],
       createdAt: now,
@@ -184,6 +192,7 @@ export function send(text: string, attachments: Attachment[], tool?: string, rep
   mutate(id, (c) => {
     c.models = settings.models.map((m) => ({ ...m }))
     if (target) c.repo = { ...target }
+    if (cowork) c.cowork = true
     c.turns.push(turn)
   })
   answer(id, turn.id)
@@ -195,6 +204,13 @@ export function markPushed(convId: string, replyId: string, pushed: NonNullable<
   })
   // Saved straight away so the push card can't come back and push twice.
   return save(convId)
+}
+
+/** Lets the assistant open the user's Cowork files in this chat, or stops it. */
+export function setCoworkAccess(convId: string, on: boolean) {
+  mutate(convId, (c) => {
+    c.cowork = on || undefined
+  })
 }
 
 /** Stops later messages in this chat being about the connected repo. */
@@ -254,23 +270,38 @@ function addReply(convId: string, turnId: string, reply: Reply) {
   return replyUpdater(convId, turnId, reply.id)
 }
 
-const replyEvents = (update: (fn: (r: Reply) => void) => void) => ({
-  text: (d: string) => update((r) => (r.text += d)),
-  thinking: (d: string) => update((r) => (r.thinking += d)),
-  servedBy: (m: string) => update((r) => (r.servedBy = m)),
+const replyEvents = (update: (fn: (r: Reply) => void) => void): StreamEvents => ({
+  text: (d) => update((r) => (r.text += d)),
+  thinking: (d) => update((r) => (r.thinking += d)),
+  servedBy: (m) => update((r) => (r.servedBy = m)),
+  restart: () => update((r) => (r.text = "")),
+  steps: ({ activity, sources, checking }) =>
+    update((r) => {
+      // Sent with every update; only changes are worth drawing.
+      if (activity && activity.length !== r.activity?.length) r.activity = [...activity]
+      if (sources && sources.length !== r.sources?.length) r.sources = sources.map((s) => ({ ...s }))
+      if (!!r.checking !== !!checking) r.checking = checking || undefined
+    }),
 })
 
 async function settle(run: Promise<{ notice?: string }>, update: (fn: (r: Reply) => void) => void, done: () => void) {
+  // What was only needed while it ran.
+  const over = (r: Reply) => {
+    r.job = undefined
+    r.route = undefined
+    r.progress = undefined
+    r.checking = undefined
+  }
   try {
     const result = await run
     update((r) => {
       r.status = "done"
-      r.job = undefined
+      over(r)
       if (result.notice) r.error = result.notice
     })
   } catch (error) {
     update((r) => {
-      r.job = undefined
+      over(r)
       if (isAbort(error)) r.status = "stopped"
       else {
         r.status = "error"
@@ -283,61 +314,130 @@ async function settle(run: Promise<{ notice?: string }>, update: (fn: (r: Reply)
 }
 
 /** Picks up a reply that kept going on the server while the app was closed. */
-function resumeOne(convId: string, turnId: string, replyId: string, job: string) {
+function resumeOne(convId: string, turnId: string, replyId: string, job: string | undefined) {
   const update = replyUpdater(convId, turnId, replyId)
+  const { controller, done } = track(convId)
+  const reply = conversations.find((c) => c.id === convId)?.turns.find((t) => t.id === turnId)?.replies.find((r) => r.id === replyId)
   const clear = () =>
     update((r) => {
       r.text = ""
       r.thinking = ""
     })
-  const { controller, done } = track(convId)
-  return settle(resumeChat(job, settings, replyEvents(update), controller.signal, clear), update, done)
+  // Started by an earlier version of the app: just the text to fetch.
+  if (!reply?.route && job) {
+    return settle(resumeChat(job, settings, replyEvents(update), controller.signal, clear), update, done)
+  }
+  return settle(respond(convId, turnId, replyId, controller.signal, update, job ? { job, clear } : undefined), update, done)
 }
 
 async function streamOne(convId: string, turnId: string, model: ModelRef) {
   const reply: Reply = { id: uid(), model: { ...model }, text: "", thinking: "", status: "streaming", createdAt: Date.now() }
   const update = addReply(convId, turnId, reply)
   const { controller, done } = track(convId)
+  await settle(respond(convId, turnId, reply.id, controller.signal, update), update, done)
+}
 
+/** Whether the last reply ended by asking the user something. */
+const askedSomething = (turn: Turn | undefined, model: ModelRef) => /\?[\s*_)"”]*$/.test((turn && pickReply(turn, model)?.text.slice(-300)) ?? "")
+
+/** What the assistant is told and given besides the conversation itself. */
+async function surroundings(conv: Conversation, current: Turn) {
+  const remembers = settings.memory !== false
+  const [{ agency, restoreAgency }, cowork] = await Promise.all([import("./agency"), conv.cowork ? import("./coworkspace") : undefined])
+  await Promise.all([remembers ? restoreAgency() : undefined, cowork?.restoreCowork()])
+  return {
+    notes: remembers ? notesFor(agency.notes, current.text) : [],
+    files: !!cowork?.cw.files.length,
+    otherChats: conversations.length > 1,
+    remembers,
+  }
+}
+
+/**
+ * Answers a message: works out how hard it is, what to tell the model and what it may use,
+ * then has it answered. `resume` is a job already running for it.
+ */
+async function respond(convId: string, turnId: string, replyId: string, signal: AbortSignal, update: (fn: (r: Reply) => void) => void, resume?: { job: string; clear(): void }) {
   const snapshot = JSON.parse(JSON.stringify(conversations.find((c) => c.id === convId))) as Conversation
   const index = snapshot.turns.findIndex((t) => t.id === turnId)
   const history = snapshot.turns.slice(0, index)
-  const budget = inputBudget(contextWindow(model.id))
+  const current = snapshot.turns[index]
+  const saved = current.replies.find((r) => r.id === replyId)!
+  const { model } = saved
 
-  const run = async () => {
-    // Links in the message are read for it first, so the AI answers from the page itself.
-    const unread = await readLinks(convId, snapshot.turns[index], controller.signal)
-    // A chat longer than the model can take: condense the oldest turns first, so it remembers them.
-    const { dropped } = fitMessages(snapshot.system, history, snapshot.turns[index], model, budget, snapshot.summary)
-    let condensed = summaryCovers(snapshot.summary, dropped, history)
-    if (!condensed) {
-      const summary = await condense(convId, snapshot.summary, dropped, history, model, controller.signal)
-      if (summary) {
-        snapshot.summary = summary
-        condensed = true
-      }
+  // Links in the message are read for it first, so the AI answers from the page itself.
+  const unread = await readLinks(convId, current, signal)
+  const comparing = snapshot.models.length > 1
+  const judged = triage({ text: current.text, fileChars: current.attachments.reduce((n, a) => n + (a.mediaType.startsWith("image/") ? 0 : a.data.length * 0.75), 0), repo: !!current.repo, tool: current.tool, answering: askedSomething(history.at(-1), model) })
+  const level = saved.route?.level ?? (current.tool === "think" ? "deep" : !settings.thinking || settings.thinking === "auto" ? judged.level : settings.thinking)
+  const budget = inputBudget(windowOf(model, level))
+
+  // A chat longer than the model can take: condense the oldest turns first, so it remembers them.
+  const { dropped, cut } = fitMessages(snapshot.system, history, current, model, budget, snapshot.summary)
+  let condensed = summaryCovers(snapshot.summary, dropped, history)
+  if (!condensed) {
+    const summary = await condense(convId, snapshot.summary, dropped, history, model, signal)
+    if (summary) {
+      snapshot.summary = summary
+      condensed = true
     }
-    const result = await streamReply({
-      conversation: snapshot,
-      history,
-      current: snapshot.turns[index],
-      model,
-      credentials: settings,
-      signal: controller.signal,
-      events: replyEvents(update),
-      budget,
-      job: {
-        started: (id) => {
-          update((r) => (r.job = id))
-          void save(convId)
-        },
-      },
-    })
-    const note = condensed ? undefined : "Older messages were left out to fit this model's memory."
-    const links = unread.length ? `Couldn't read ${unread.join(", ")}, so it was answered without ${unread.length === 1 ? "that page" : "those pages"}.` : undefined
-    return { ...result, notice: [links, note, result.notice].filter(Boolean).join(" ") || undefined }
   }
-  await settle(run(), update, done)
+
+  const around = await surroundings(snapshot, current)
+  const tools = saved.route?.tools ??
+    (canUseTools(model)
+      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, comparing })
+      : [])
+  const search = saved.route?.search ?? (!!settings.search && paidModels(settings) && !judged.smallTalk)
+  const system = systemPrompt({
+    now: new Date(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    locale: navigator.language,
+    level,
+    smallTalk: judged.smallTalk,
+    tools,
+    search,
+    persona: snapshot.persona,
+    instructions: snapshot.system,
+    notes: around.notes,
+    repo: snapshot.repo && `${snapshot.repo.owner}/${snapshot.repo.repo}`,
+    cut,
+  })
+  const { messages } = fitMessages(system, history, current, model, budget, snapshot.summary)
+  const choice = chooseModels(model, level, { tools: tools.length > 0, vision: hasImages(messages), tokens: messages.reduce((n, m) => n + estimateTokens(m), 0) })
+  const route: Route = saved.route ?? { level, models: choice.models, effort: choice.effort, tools, search, check: level === "deep" && !comparing }
+  update((r) => (r.route = route))
+
+  const result = await ask({
+    messages,
+    models: route.models,
+    effort: route.effort as Effort | undefined,
+    tools: route.tools,
+    check: route.check,
+    search: route.search,
+    credentials: settings,
+    signal,
+    events: replyEvents(update),
+    job: {
+      started: (id) => {
+        update((r) => (r.job = id))
+        void save(convId)
+      },
+    },
+    context: { conversationId: convId, chats: conversations, attachments: current.attachments, repo: snapshot.repo, githubToken: settings.githubToken, signal },
+    progress: saved.progress,
+    keep: (progress) => {
+      update((r) => {
+        r.progress = progress
+        r.job = undefined
+      })
+      void save(convId)
+    },
+    resume,
+  })
+  const older = condensed ? undefined : "Older messages were left out to fit this model's memory."
+  const links = unread.length ? `Couldn't read ${unread.join(", ")}, so it was answered without ${unread.length === 1 ? "that page" : "those pages"}.` : undefined
+  return { notice: [links, older, choice.notice, result.notice].filter(Boolean).join(" ") || undefined }
 }
 
 // One read per message, shared by every reply to it (compare mode answers with two models).
@@ -394,6 +494,7 @@ function condense(convId: string, previous: HistorySummary | undefined, dropped:
           model,
           credentials: settings,
           signal,
+          level: "normal",
           events: { text: (d) => (text += d), thinking: () => {}, servedBy: () => {} },
         })
       } catch (e) {

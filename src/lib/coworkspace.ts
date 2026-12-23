@@ -7,6 +7,7 @@ import { coworkSystem, fileKind, type FileKind, isTextKind, pickContext, safePat
 import { readFile as readAttachment } from "./files"
 import type { ChatMessage } from "./history"
 import { errorMessage, isAbort, resumeChat, streamChat } from "./providers"
+import { triage } from "./router"
 import { settings } from "./store"
 import type { StreamEvents, StreamResult } from "./types"
 
@@ -353,6 +354,8 @@ export async function askAI(request: string) {
     streamChat({
       messages: [{ role: "system", content: coworkSystem(settings.system) }, ...history, user],
       model: settings.models[0],
+      // Judged by what was asked, not by the files that go with it.
+      level: triage({ text: request, fileChars: context.reduce((n, f) => n + f.text.length, 0) }).level === "deep" ? "deep" : "normal",
       credentials: settings,
       signal,
       events,

@@ -1,7 +1,13 @@
-// What the site has set up on Netlify, from /api/status.
+// What there is to work with: the site's set-up on Netlify (from /api/status), and whether the
+// key saved on this device still works.
 import { createSignal } from "solid-js"
 
 /** Whether the site has its own OpenRouter key (OPENROUTER_API_KEY), so the AI works with none in the app. */
 export const [siteOpenRouter, setSiteOpenRouter] = createSignal(false)
 /** Whether the site has a passcode (PAID_PASSCODE) that unlocks paid models on its key. */
 export const [sitePasscode, setSitePasscode] = createSignal(false)
+
+/** How OpenRouter takes the key saved on this device: checked when the app opens and when it's changed. */
+export const [ownKeyState, setOwnKeyState] = createSignal<"unchecked" | "checking" | "works" | "refused">("unchecked")
+/** The key saved here doesn't work, so the site's is used as if there were none (providers.ts). */
+export const ownKeyRefused = () => ownKeyState() === "refused"
