@@ -9,7 +9,7 @@ import type { AgentIndex, AgentInfo } from "./agents"
 import { pickContext } from "./cowork"
 import { DETACH, followJob, startJob } from "./jobs"
 import { addNote, memoryBlock, mergeNotes, type Note } from "./memory"
-import { chooseModels, errorMessage, isAbort, serverTarget, streamChat, windowOf, withKey } from "./providers"
+import { chooseModels, errorMessage, isAbort, listReady, serverTarget, streamChat, windowOf, withKey } from "./providers"
 import { triage } from "./router"
 import { settings, uid } from "./store"
 
@@ -225,6 +225,7 @@ async function run(id: string, team: Team) {
     edit(id, (t) => (t.status = "running"))
     // Agents' work is never small talk: at least the usual thought, more for a hard task.
     const level = triage({ text: agency.tasks.find((t) => t.id === id)?.task ?? "" }).level === "deep" ? "deep" : "normal"
+    await listReady()
     await withKey(async () => {
       const target = serverTarget(settings)
       const { models, effort } = chooseModels(model, level, { tools: team.tools })

@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { excerpt, searchChats, type ToolSetting, toolNames, toolSpecs } from "../src/lib/chattools.ts"
 import { fitMessages, shareRoom, summaryRequest } from "../src/lib/history.ts"
 import { type Note, notesFor } from "../src/lib/memory.ts"
-import { AUTO_MODEL, benchmark, BEST_MODEL, filterOpenRouterModels, type OpenRouterModel } from "../src/lib/models.ts"
+import { AUTO_MODEL, benchmark, BEST_MODEL, filterOpenRouterModels, type OpenRouterModel, uptimeOf } from "../src/lib/models.ts"
 import { type PromptContext, systemPrompt, whenLine } from "../src/lib/prompt.ts"
 import { effortFor, pickModels, triage } from "../src/lib/router.ts"
 import type { Conversation, ModelInfo, Turn } from "../src/lib/types.ts"
@@ -103,6 +103,18 @@ test("Auto (free) uses a quick model for small talk and the strongest free one o
   // Never a paid one, whatever happens; and with no list at all, OpenRouter's own router.
   assert.ok(["quick", "normal", "deep"].every((l) => pick(AUTO_MODEL, l as "quick").every((id) => id.endsWith(":free") || id === AUTO_MODEL)))
   assert.deepEqual(pickModels(AUTO_MODEL, "deep", {}, []), [AUTO_MODEL])
+})
+
+test("Auto starts with one that's working, unless none are", () => {
+  const with_ = (up: Record<string, number>) => LIST.map((m) => (m.id in up ? { ...m, up: up[m.id] } : m))
+  const first = (level: "quick" | "deep", list: ModelInfo[]) => pickModels(AUTO_MODEL, level, { tools: true }, list, NOW)[0]
+  assert.equal(first("quick", with_({ "nvidia/lightning:free": 100 })), "nvidia/lightning:free")
+  assert.notEqual(first("quick", with_({ "nvidia/lightning:free": 10 })), "nvidia/lightning:free")
+  assert.equal(first("deep", with_({ "z-ai/glm-5.3:free": 48 })), "nvidia/super-vl:free")
+  assert.equal(first("deep", LIST.map((m) => ({ ...m, up: 5 }))), "z-ai/glm-5.3:free")
+  // The best of the places serving it counts, and no answer isn't held against it.
+  assert.equal(uptimeOf({ data: { endpoints: [{ uptime_last_30m: 10 }, { uptime_last_30m: 97.5 }, { uptime_last_30m: null }] } }), 97.5)
+  for (const page of [undefined, {}, { data: { endpoints: [] } }, { data: { endpoints: [{ uptime_last_30m: null }] } }]) assert.equal(uptimeOf(page), undefined)
 })
 
 test("Auto (best) spends more only as messages get harder, and falls back to another maker", () => {

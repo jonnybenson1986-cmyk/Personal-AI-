@@ -37,6 +37,13 @@ export interface OpenRouterModel {
   expiration_date?: string | null
 }
 
+/** How often a model worked in the last half hour (0 to 100), from OpenRouter's page about who serves it: the best of them. */
+export function uptimeOf(page: unknown): number | undefined {
+  const servedBy = (page as { data?: { endpoints?: { uptime_last_30m?: number | null }[] } } | undefined)?.data?.endpoints ?? []
+  const known = servedBy.flatMap((e) => (typeof e.uptime_last_30m === "number" ? [e.uptime_last_30m] : []))
+  return known.length ? Math.max(...known) : undefined
+}
+
 /** Benchmark subjects that say something about answering people well. */
 const SUBJECTS = ["intelligence_index", "coding_agent_index", "finance_and_accounting_index", "strategy_and_ops_index", "legal_index", "healthcare_and_medical_index", "engineering_index", "economics_index"]
 

@@ -24,6 +24,8 @@ export interface ModelInfo extends ModelRef {
   score?: number
   /** The date it's being withdrawn. */
   expires?: string
+  /** How often it worked in the last half hour, 0 to 100. Only known for free models. */
+  up?: number
 }
 
 export interface Attachment {

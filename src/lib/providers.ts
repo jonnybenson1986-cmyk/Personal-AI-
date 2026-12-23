@@ -8,7 +8,7 @@ import { freeFallback, OWN_KEY_REFUSED, SITE_KEY_REFUSED } from "../../netlify/s
 import { note } from "../../netlify/shared/toolloop.ts"
 import type { ChatMessage } from "./history"
 import { followJob, restartEvents, startJob } from "./jobs"
-import { AUTO_MODEL, contextWindow, DEFAULT_MODELS, filterOpenRouterModels, modelLabel, type OpenRouterModel } from "./models"
+import { AUTO_MODEL, contextWindow, DEFAULT_MODELS, filterOpenRouterModels, modelLabel, type OpenRouterModel, uptimeOf } from "./models"
 import { ownKeyRefused, setOwnKeyState } from "./route"
 import { effortFor, isAuto, type Level, pickModels } from "./router"
 import { hasImages, visionModel } from "./routing"
@@ -42,6 +42,40 @@ export function authHeaders(c: Credentials) {
 
 // The last model list loaded, to tell what each model can do.
 let listed: ModelInfo[] = DEFAULT_MODELS
+/** The load going on now, or the last one. */
+let loading: Promise<unknown> = Promise.resolve()
+let healthAt = 0
+
+const LIST_PATIENCE_MS = 3_000
+const HEALTH_PATIENCE_MS = 2_500
+const HEALTH_LASTS_MS = 20 * 60_000
+const MOST_HEALTH_CHECKS = 16
+
+/**
+ * Waits for the model list, though not for long: a message sent the moment the app opens would
+ * otherwise go to whatever the built-in list names.
+ */
+export async function listReady() {
+  if (healthAt && Date.now() - healthAt > HEALTH_LASTS_MS) void checkHealth()
+  await Promise.race([loading, new Promise((r) => setTimeout(r, LIST_PATIENCE_MS))])
+}
+
+/** Notes how well the free models are working, from OpenRouter's public pages. (Asked directly: it needs no key and costs nothing.) */
+async function checkHealth() {
+  healthAt = Date.now()
+  const asked = listed.filter((m) => !m.paid && !isAuto(m.id) && !m.id.startsWith("~")).slice(0, MOST_HEALTH_CHECKS)
+  const found = new Map(
+    await Promise.all(
+      asked.map(async (m) => {
+        const page = await fetch(`https://openrouter.ai/api/v1/models/${m.id}/endpoints`, { signal: AbortSignal.timeout(HEALTH_PATIENCE_MS) })
+          .then((res) => (res.ok ? (res.json() as Promise<unknown>) : undefined))
+          .catch(() => undefined)
+        return [m.id, uptimeOf(page)] as const
+      }),
+    ),
+  )
+  listed = listed.map((m) => (found.get(m.id) === undefined ? m : { ...m, up: found.get(m.id) }))
+}
 
 /** Whether a model the user picked can use tools (the app only picks ones that can). */
 export const canUseTools = (model: ModelRef) => isAuto(model.id) || listed.find((m) => m.id === model.id)?.tools !== false
@@ -289,6 +323,7 @@ interface ChatRequest {
  */
 export async function streamChat(req: ChatRequest): Promise<StreamResult> {
   const refused = ownKeyRefused()
+  await listReady()
   const { models, effort, notice } = chooseModels(req.model, req.level, { vision: hasImages(req.messages) })
   const result = await withKey(() => stretch({ messages: req.messages, models, effort, credentials: req.credentials, signal: req.signal, events: req.events, job: req.job }))
   return { notice: together(notice, result.notice, !refused && ownKeyRefused() && KEY_SET_ASIDE) }
@@ -315,14 +350,19 @@ export const paidModels = (c?: Credentials) => ownOpenRouterKey(c) || !!c?.siteP
  * OpenRouter's chat models from its live list (needs no key): the free ones, and every other
  * one too when paid models are allowed.
  */
-export async function listModels(credentials?: Credentials): Promise<ModelInfo[]> {
-  const res = await fetch("/api/openrouter/v1/models")
-  if (!res.ok) throw new Error(`Model list failed: ${res.status}`)
-  const body = (await res.json()) as { data: OpenRouterModel[] }
-  lastOpenRouterModels = body.data
-  const models = filterOpenRouterModels(body.data, paidModels(credentials))
-  if (models.length) listed = models
-  return models
+export function listModels(credentials?: Credentials): Promise<ModelInfo[]> {
+  const list = (async () => {
+    const res = await fetch("/api/openrouter/v1/models")
+    if (!res.ok) throw new Error(`Model list failed: ${res.status}`)
+    const body = (await res.json()) as { data: OpenRouterModel[] }
+    lastOpenRouterModels = body.data
+    const models = filterOpenRouterModels(body.data, paidModels(credentials))
+    if (models.length) listed = models
+    return models
+  })()
+  // The list can be shown straight away; choosing from it waits to hear which ones are working.
+  loading = list.then(checkHealth).catch(() => {})
+  return list
 }
 
 /**
