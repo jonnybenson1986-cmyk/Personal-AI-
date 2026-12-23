@@ -15,7 +15,7 @@ import { charBudget } from "../netlify/shared/orchestrate.ts"
 import type { ToolResult } from "../netlify/shared/toolloop.ts"
 import { toolNames, toolSpecs } from "../src/lib/chattools.ts"
 import { fitMessages, inputBudget } from "../src/lib/history.ts"
-import { AUTO_MODEL, contextWindow, filterOpenRouterModels, rememberWindows } from "../src/lib/models.ts"
+import { AUTO_MODEL, contextWindow, filterOpenRouterModels, rememberWindows, uptimeOf } from "../src/lib/models.ts"
 import { systemPrompt } from "../src/lib/prompt.ts"
 import { effortFor, pickModels, triage } from "../src/lib/router.ts"
 import { runTool } from "../src/lib/toolrun.ts"
@@ -120,12 +120,18 @@ function show(title: string, rows: Row[]) {
 const rates = (await (await fetch("https://api.frankfurter.dev/v1/latest?base=GBP&symbols=USD")).json().catch(() => ({}))) as { rates?: { USD?: number } }
 const facts: Facts = { today: new Date(), rate: rates.rates?.USD }
 const catalogue = (await (await fetch("/api/openrouter/v1/models")).json()) as { data: Parameters<typeof filterOpenRouterModels>[0] }
-const list = filterOpenRouterModels(catalogue.data)
+// How well each one is working, as the app looks it up (providers.ts).
+const list = await Promise.all(
+  filterOpenRouterModels(catalogue.data).map(async (m) => {
+    const page = m.id === AUTO_MODEL ? undefined : await fetch(`https://openrouter.ai/api/v1/models/${m.id}/endpoints`).then((r) => r.json(), () => undefined)
+    return { ...m, up: uptimeOf(page) }
+  }),
+)
 rememberWindows(list)
 
 const old = flag("now") ? undefined : await run(700, before)
 const was = old && show("Before (just the question)", old)
-const rows = await run(3_000, (c, signal) => now(c, facts, signal))
+const rows = await run(6_000, (c, signal) => now(c, facts, signal))
 const is = show("Now (instructions, tools, routing, self-check)", rows)
 console.log(`\n${was === undefined ? "" : `Before: ${was} of ${CASES.length}. `}Now: ${is} of ${CASES.length}.`)
 if ([...(old ?? []), ...rows].some((r) => r.fault?.startsWith("couldn't be run"))) process.exitCode = 1

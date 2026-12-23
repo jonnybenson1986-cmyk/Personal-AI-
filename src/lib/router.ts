@@ -71,6 +71,9 @@ const score = (m: ModelInfo) => m.score ?? UNSCORED
 const vendor = (id: string) => id.replace(/^~/, "").split("/")[0]
 
 /** The most a model may charge, in dollars per million tokens written, for each level of "Auto (best)". */
+/** How often a free model has to have worked lately, out of 100, for Auto to start with it. */
+const MIN_UP = 80
+
 const CEILING: Record<Level, number> = { quick: 1, normal: 12, deep: 30 }
 
 export const isAuto = (id: string) => id === AUTO_MODEL || id === BEST_MODEL
@@ -82,7 +85,7 @@ export const isAuto = (id: string) => id === AUTO_MODEL || id === BEST_MODEL
  */
 export function pickModels(auto: string, level: Level, needs: Needs, list: ModelInfo[], now = Date.now()): string[] {
   const free = auto !== BEST_MODEL
-  const able = list.filter(
+  const suited = list.filter(
     (m) =>
       !isAuto(m.id) &&
       !m.id.startsWith("~") &&
@@ -94,6 +97,9 @@ export function pickModels(auto: string, level: Level, needs: Needs, list: Model
       (!m.context || m.context >= (needs.tokens ?? 0) * 1.4) &&
       (!m.expires || Date.parse(m.expires) > now),
   )
+  // Starting with one that mostly fails means a wait before the next is tried.
+  const working = suited.filter((m) => (m.up ?? 100) >= MIN_UP)
+  const able = working.length ? working : suited
   const quick = (m: ModelInfo) => Number(QUICK_NAMES.test(m.id))
   let ranked: ModelInfo[]
   if (free) ranked = [...able].sort((a, b) => (level === "quick" ? quick(b) - quick(a) || Number(!!a.mustReason) - Number(!!b.mustReason) : 0) || score(b) - score(a) || (b.context ?? 0) - (a.context ?? 0))
