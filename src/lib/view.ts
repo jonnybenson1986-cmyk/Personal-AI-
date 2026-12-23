@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 
 // A view saved before Omni was removed ("omni") isn't in the list, so the app opens on Chat.
-export type View = "chat" | "code" | "design" | "cowork" | "agents" | "image" | "audio"
+export type View = "chat" | "code" | "design" | "cowork" | "agents" | "image" | "video" | "audio"
 
 export const VIEWS: { id: View; label: string }[] = [
   { id: "chat", label: "Chat" },
@@ -9,7 +9,8 @@ export const VIEWS: { id: View; label: string }[] = [
   { id: "design", label: "Design" },
   { id: "cowork", label: "Cowork" },
   { id: "agents", label: "Agents" },
-  { id: "image", label: "Photo" },
+  { id: "image", label: "Images" },
+  { id: "video", label: "Video" },
   { id: "audio", label: "Audio" },
 ]
 

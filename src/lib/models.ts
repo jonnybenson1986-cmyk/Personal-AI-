@@ -8,8 +8,8 @@ export const DEFAULT_MODELS: ModelInfo[] = [
   { id: AUTO_MODEL, label: "Auto (free)", hint: "Picks an available free model for each message", vision: true },
   { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "NVIDIA Nemotron 3 Ultra" },
   { id: "google/gemma-4-31b-it:free", label: "Google Gemma 4 31B", vision: true },
-  { id: "minimax/minimax-m3.1-flash:free", label: "MiniMax M3.1 Flash", vision: true },
-  { id: "thinkingmachines/inkling:free", label: "Thinking Machines Inkling", vision: true },
+  { id: "nvidia/nemotron-3.5-super-vl:free", label: "NVIDIA Nemotron 3.5 Super VL", vision: true },
+  { id: "particle-ai/particle-1:free", label: "Particle 1", vision: true },
 ]
 
 export const DEFAULT_SELECTION: ModelRef[] = [{ id: AUTO_MODEL }]
@@ -52,6 +52,8 @@ export function filterOpenRouterModels(list: OpenRouterModel[], paid = false): M
   const chat = list.filter(
     (m) =>
       !NOT_CHAT.test(m.id) &&
+      // ":batch" versions only answer in bulk, hours later, not in a chat.
+      !m.id.endsWith(":batch") &&
       (m.architecture?.input_modalities ?? ["text"]).includes("text") &&
       (m.architecture?.output_modalities ?? ["text"]).includes("text"),
   )

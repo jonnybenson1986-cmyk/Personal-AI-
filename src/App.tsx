@@ -16,7 +16,8 @@ import { restoreAgency } from "./lib/agency"
 const CodeView = lazy(() => import("./components/code/CodeView"))
 const DesignView = lazy(() => import("./components/design/DesignView"))
 const CoworkView = lazy(() => import("./components/cowork/CoworkView"))
-const ImageEditor = lazy(() => import("./components/media/ImageEditor"))
+const ImagesView = lazy(() => import("./components/media/ImagesView"))
+const VideoStudio = lazy(() => import("./components/media/VideoStudio"))
 const AudioEditor = lazy(() => import("./components/media/AudioEditor"))
 const AgentsView = lazy(() => import("./components/agents/AgentsView"))
 
@@ -49,6 +50,8 @@ export function App() {
     // Code and Cowork replies that finished on the server while the app was closed come back now,
     // not only when those screens are opened.
     void import("./lib/coworkspace").then((m) => m.restoreCowork()).catch(() => {})
+    // Pictures and videos that finished on OpenRouter are downloaded and kept.
+    void import("./lib/gallery").then((m) => m.restoreGallery()).catch(() => {})
     // Agents' tasks that finished (or are still running) on the server report back.
     void restoreAgency()
     void Promise.all([import("./lib/workspace"), import("./lib/codeai")])
@@ -85,7 +88,10 @@ export function App() {
                     <CoworkView onMenu={() => setSidebar(true)} />
                   </Match>
                   <Match when={view() === "image"}>
-                    <ImageEditor onMenu={() => setSidebar(true)} />
+                    <ImagesView onMenu={() => setSidebar(true)} />
+                  </Match>
+                  <Match when={view() === "video"}>
+                    <VideoStudio onMenu={() => setSidebar(true)} />
                   </Match>
                   <Match when={view() === "audio"}>
                     <AudioEditor onMenu={() => setSidebar(true)} />

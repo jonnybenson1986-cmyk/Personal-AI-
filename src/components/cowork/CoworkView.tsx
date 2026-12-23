@@ -26,7 +26,8 @@ import {
   writeText,
   zipAll,
 } from "../../lib/coworkspace"
-import { renderMarkdown } from "../../lib/markdown"
+import { Markdown } from "../Markdown"
+import { ModelPicker } from "../ModelPicker"
 import { IconDownload, IconFile, IconFolder, IconMenu, IconPeople, IconPlus, IconSend, IconStop, IconTrash } from "../icons"
 
 type Pane = "files" | "file" | "ai"
@@ -100,6 +101,7 @@ export default function CoworkView(props: { onMenu: () => void }) {
           </span>
         </Show>
         <span class="spacer" />
+        <ModelPicker single />
         <input ref={picker} type="file" multiple hidden onChange={(e) => void add(e.currentTarget.files).then(() => (picker.value = ""))} />
         <button class="button small-button" onClick={() => picker.click()}>
           <IconPlus /> <span class="btn-label">Add files</span>
@@ -276,7 +278,7 @@ function FileView(props: { file: CoworkFile; onError: (text: string) => void }) 
             <textarea class="cw-editor" spellcheck={f().kind === "markdown" || f().kind === "text"} value={f().text ?? ""} onInput={(e) => writeText(f().path, e.currentTarget.value)} />
           </Match>
           <Match when={f().kind === "markdown"}>
-            <div class="markdown cw-markdown" innerHTML={renderMarkdown(f().text || "*Empty file. Tap Edit to write.*")} />
+            <Markdown class="cw-markdown" title={f().path} text={f().text || "*Empty file. Tap Edit to write.*"} />
           </Match>
           <Match when={f().kind === "csv" && !asText()}>
             <div class="cw-table-wrap">
@@ -366,7 +368,7 @@ function AIPanel(props: { onOpen: (path: string) => void }) {
             return (
               <div class="code-turn">
                 <div class="bubble">{t.text}</div>
-                <div class="markdown" innerHTML={renderMarkdown(t.reply || (t.status === "streaming" ? "…" : ""))} />
+                <Markdown text={t.reply || (t.status === "streaming" ? "…" : "")} />
                 <Show when={t.error}>
                   <div class={t.status === "error" ? "notice error" : "notice"}>{t.error}</div>
                 </Show>

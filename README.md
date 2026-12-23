@@ -1,6 +1,6 @@
 # Jonny's AI project
 
-A personal AI chat, coding, design and media app that runs on **free open models** (Google Gemma, NVIDIA Nemotron, MiniMax and more) through [OpenRouter](https://openrouter.ai). Deploy it to Netlify and install it on your phone or computer.
+A personal AI chat, coding, design and media app that runs on **free open models** (Google Gemma, NVIDIA Nemotron, Z.ai GLM and more) through [OpenRouter](https://openrouter.ai). Deploy it to Netlify and install it on your phone or computer.
 
 - **One AI provider, OpenRouter:** the site's own key (on Netlify) powers every device with nothing to paste. Free models work for everyone; every other model (GPT, Claude, Gemini, Grok and hundreds more) is unlocked per device with the site's passcode, or with your own OpenRouter key.
 - **Auto (free)** picks an available free model for each message, or you can choose a specific one. The model list is live, so new free models appear on their own.
@@ -11,25 +11,35 @@ A personal AI chat, coding, design and media app that runs on **free open models
   - **Web page**: paste a link and the page's text is added for the AI to read.
   - **AI tools**: Think longer, Write code, Edit a GitHub repo, Summarize, Translate, Explain simply, Brainstorm, Improve writing.
 - **Edit and push to GitHub:** connect a repo (or pick "Edit a GitHub repo"), ask for a change, and the AI writes complete files. A card under the reply shows each file as new or changed (+/− lines). One tap pushes them to GitHub in a single commit: on a new branch with a pull request (the default), or straight to `main`. Pushing never force-pushes, so if the branch changed meanwhile it stops instead of overwriting.
-- **Code workspace** (Code in the sidebar, next to Chat, Design, Cowork, Photo and Audio): open any GitHub repo and work on it like a small IDE:
+- **Code workspace** (Code in the sidebar, next to Chat, Design, Cowork, Agents, Images, Video and Audio): open any GitHub repo and work on it like a small IDE:
   - **Files:** the repo as a folder tree; changed files are marked.
   - **Editor:** syntax-highlighted editing (CodeMirror) for JS/TS, HTML, CSS, JSON, Markdown, Python and more.
-  - **AI:** ask for a change and the AI, which sees the file list, the open file, your edits and any file you name, writes complete files; tap **Apply** to put them in your working copy.
+  - **AI:** ask for a change and the AI writes complete files. It's shown the file list, the open file, your edits, files you name or add with **Add file**, likely ones, and what those import; if it needs others it asks for them and gets them.
+  - **Checks and fixes:** its files are checked for syntax errors (JavaScript, TypeScript, JSON, CSS, HTML, Python), imports that don't exist and code left out with a comment. Problems go back to it to fix, up to twice (**Auto-fix**). It isn't a compiler: it doesn't run your tests or check types.
+  - **Diff and apply:** see each file's changes line by line, choose which to **Apply** to your working copy, and **Undo** if you change your mind. The editor has the same **Diff** and **Check** for your own edits.
   - **Terminal:** `ls`, `cd`, `cat`, `grep`, `touch`, `rm`, `mv`, `echo > file`, `preview`, plus git: `git status`, `git diff`, `git commit -m`, `git push`, `git checkout -b`, `git pull`, `git restore`, `git log`, `git branch`, and `gh pr create`. `ai "…"` sends a request to the AI.
   - **Commit & push** button: the same thing in one tap, onto a new branch with a pull request (default) or the current branch.
 - **Design** studio: describe a landing page, social post, story, poster, logo, business card, app screen or slide and the AI designs it as HTML (or SVG for logos), shown live as it's written. Ask for changes to get new versions and go back to any of them. Download as PNG, HTML or SVG, or copy the code. Designs are saved on your device.
 - **Cowork:** bring files and work on them with the AI. Add documents, spreadsheets (CSV), PDFs, Word files, images or code, or drop them in; on Chrome and Edge on a computer you can **open a whole folder** and save changes back to it. The AI reads them (text inside PDFs and Word files too; tick images to let it see them), answers questions and writes new or improved files that you **Save** with one tap. Edit files yourself, revert to the original, download one file or everything as a zip. Quick asks: summarize, compare, pull out action items, make a table, proofread, write a report.
-- **Photo** editor: brightness, contrast, saturation, warmth, hue, vignette and blur sliders; filters (Vivid, Warm, Mono, Noir, Sepia…); crop with aspect ratios, rotate and flip; draw and add text; undo/redo; export JPEG or PNG at full size or smaller. AI: **AI adjust** (describe the look you want), **Describe** the photo, and **AI edit** and **create** images with OpenRouter's image models (paid, so they need paid models unlocked).
-- **Audio** editor: open a file or record from the microphone, select on the waveform, then keep or delete the selection, fade in/out, change volume, normalize, mute, reverse, speed up or slow down, insert silence, make mono, and append recordings; undo/redo; export WAV. AI: **transcribe** speech to text (OpenRouter needs at least $0.50 of credit on the account for any audio, even with its free model) and turn text into **speech** with a choice of voices (OpenRouter's paid voice models).
+- **Images:**
+  - **Create:** describe a picture and pick a style, shape, size, how many (up to 4), what to leave out, and pictures to work from. It shows the options each model really has and about what it costs. Pictures are kept in a gallery on your device, with their settings to use again. Being made on OpenRouter, they're collected when you come back if the app was closed (except ones worked from another picture, which need it open).
+  - **Edit:** brightness, contrast, saturation, warmth, hue, vignette and blur sliders; filters (Vivid, Warm, Mono, Noir, Sepia…); crop with aspect ratios, rotate and flip; draw and add text; undo/redo; export JPEG or PNG, smaller, full size, or enlarged 2× or 4×.
+  - **Retouch:** paint over part of a photo and say what should be there, or leave it blank to remove it. Only the painted part changes: the rest is your original, pixel for pixel. Also **AI adjust** (describe the look you want), **Describe**, **Edit the whole photo** and **Remove background**.
+- **Video:** describe a short scene, or start (and end) on a picture, and choose the length, shape, size and sound. It shows about what it costs, and asks first above $1. Videos take a minute or more and are made on OpenRouter, so you can close the app and collect them within a day. Play, download, reuse the settings, or **Continue this scene** from the last frame.
+- **Audio** editor: open a file or record from the microphone, select on the waveform, then keep or delete the selection, fade in/out, change volume, normalize, mute, reverse, speed up or slow down, insert silence, make mono, and append recordings; undo/redo; export WAV. AI: **speech to text** of any length (long recordings go in parts, cut where it's quiet) and **text to speech** with free voices, and many more once paid models are unlocked. (OpenRouter needs at least $0.50 of credit on the account for some audio, even with a free model.)
+- **Improve** beside a prompt box rewrites a rough idea as a fuller prompt for that tool, with a way back to yours.
 - **Agents:** the 283 specialist agents of [The Agency](https://github.com/msitarzewski/agency-agents) (MIT), in 18 divisions from Engineering and Design to Marketing, Sales, Security and Finance.
   - Search them, read any agent's full brief, and give a task to one agent or a team of up to 6 who work in order, each building on the reports before (ready-made teams: Landing page sprint, Code review, Idea to plan, Social campaign).
-  - Tasks run on the site's server, so they keep going when the app is closed. Each agent reports back with a summary, the finished work and next steps; a badge on **Agents** shows new reports, and the app can send a notification.
-  - What the agents can use: your Cowork files (tick **Include Cowork files**), and web pages linked in the task (read by the site, no key needed). Files they write can be saved to Cowork in one tap.
+  - **Plan → work → check:** a Planner sets out who does what, the agents work through it, and a Checker compares the result with the task and sends it back once if something's missing. It uses 2 to 4 more AI requests; untick **Plan first, check the result** to skip it.
+  - **Tools:** while they work, agents can open web pages and your Cowork files (tick **Include Cowork files**), and keep notes. Each step shows what it did. Files they write can be saved to Cowork in one tap.
+  - **Memory:** notes from you or the agents, and the results of recent tasks, go with each new task. See, add and forget them under **Tasks & reports → Memory**.
+  - **Follow up** on a report ("make it shorter") with the earlier work to hand. A task that stopped or failed can **Carry on from here**, keeping its finished steps.
+  - Tasks run on the site's server, so they keep going when the app is closed; a badge on **Agents** shows new reports, and the app can send a notification.
   - **Chat with** any agent: a new chat guided by its brief.
   - No extra keys: agents use the same AI as the rest of the app (the site's OpenRouter key, or your own).
 - **Keeps working when the app is closed:** replies in Chat, Code, Cowork and Design are written on the site's server, so closing the app, switching apps or locking your phone doesn't stop them. When you open the app again the finished reply is there (or it carries on live if it's still being written). Stop still stops it. It can be turned off in **Settings → Keep working when the app is closed**.
 - Streaming answers, the model's thought process where it shares one, Markdown and code highlighting.
-- **Code canvas:** preview HTML/SVG the AI writes, then copy or download it.
+- **Code canvas:** preview HTML/SVG the AI writes, then copy or download it. Errors in the page are shown, with **Fix with AI**.
 - Edit a past message, regenerate an answer, or stop a reply mid-stream.
 - Chat history is searchable, grouped by date, and stored only on your device.
 - Installable app with offline access to past chats, dark/light themes, and a mobile layout.
@@ -41,7 +51,7 @@ The AI runs on [OpenRouter](https://openrouter.ai). Put one key on Netlify and e
 1. Sign up at [openrouter.ai](https://openrouter.ai), open **Settings → API Keys**, and create a key. Free models need no card.
 2. In Netlify, under **Site configuration → Environment variables**, add `OPENROUTER_API_KEY` with that key (the **Production** value is the one the live site uses), then **Deploys → Trigger deploy → Deploy site**.
 
-Anyone who opens the site can use its free models, and the site's key only reaches free models unless a device is unlocked with the passcode, so strangers can't spend your credit.
+Anyone who opens the site can use its free models, and the site's key only reaches free models unless a device is unlocked with the passcode. Extras OpenRouter bills for even on free models (its web search and other tools, plugins, reading PDFs) are refused too, so strangers can't spend your credit.
 
 **Paid models on your own devices:** add `PAID_PASSCODE` (any passcode you choose) as another Netlify variable and redeploy. On each device, enter it once under **Settings → AI → Paid models**; that device then gets every OpenRouter model, billed to the site's OpenRouter account (add credit at openrouter.ai → Credits). The passcode stays on Netlify: a device gets a signed pass that only the server can make. Each visitor gets 5 tries a minute and the whole site 30 wrong ones an hour, and changing the passcode (or the key) locks every device.
 
@@ -72,16 +82,18 @@ A web app stops running when it's closed, so the work happens on Netlify instead
 2. That function streams the reply from OpenRouter and saves it as it arrives.
 3. The app reads the progress about once a second, so you still see the reply being written. If the app was closed, it picks the reply up when it opens again.
 
-Your keys go only with the request that starts a reply and are never stored. The saved request is deleted as soon as the reply starts, a finished reply is deleted once the app has it, and anything left over is cleaned up after a day. Background functions and Blobs are included in Netlify's free plan. When the server can't run a reply (when running locally with `npm run dev`), the app streams it directly as before, and it only finishes while the app is open. Edits in the Photo and Audio editors happen on your device and are instant.
+Your keys go only with the request that starts a reply and are never stored. The saved request is deleted as soon as the reply starts, a finished reply is deleted once the app has it, and anything left over is cleaned up after a day. Background functions and Blobs are included in Netlify's free plan. When the server can't run a reply (when running locally with `npm run dev`), the app streams it directly as before, and it only finishes while the app is open. Edits in the photo and audio editors happen on your device and are instant.
 
 ### Reliability and protection
 
 - **Long chats fit the model.** Each reply sends only what fits the chosen model's context window (60% of it, leaving room for the answer), newest messages first. When older messages no longer fit, the app asks the model once to summarize them and keeps that summary with the chat, so it still remembers the start; if that fails it says older messages were left out. Pictures are resent only for the last two messages.
 - **Busy free models fall back.** A chosen free model is sent with OpenRouter's fallback list (`models: [your model, "openrouter/free"]`), so if it's busy, rate-limited or down, another free model answers instead of an error.
 - **Background jobs retry and don't double up.** The server tries a busy or briefly failing provider (429, 500, 502, 503, 504) once more before any text, after its `Retry-After` (up to 8 seconds). Each start carries a one-off key, so if the connection drops and the app retries, it gets the job already running instead of a second one.
+- **Bad replies are caught.** A reply with nothing in it is tried once more and then reported, one that goes quiet for 90 seconds is stopped, and one that starts repeating itself is cut short. Agents get a limited number of lookups, are stopped if they keep asking for the same thing, and long reports and pages are shortened to fit the model.
+- **Slow pictures don't time out.** Netlify drops a request that hasn't started answering in 40 seconds; the proxy keeps slow ones open until the picture is ready.
 - **Rate limits per visitor.** Job starts (`/api/job-start`, 20 a minute), the AI proxy (`/api/openrouter`, 60 a minute), the page reader (`/api/read`, 30 a minute) and the passcode check (`/api/unlock`, 5 a minute) count requests per IP address in Netlify Blobs, so a script can't drain the site's free key or Netlify credits. Following a running job isn't limited. The count is approximate under a burst of simultaneous requests, and a visitor whose address changes between requests (some mobile networks) gets a fresh allowance each time.
 - **Job logs.** Each background job writes one line to the function log in Netlify (kind, provider, model, result, time, retries), never its content or keys.
-- **Smoke test.** `npm run smoke -- https://your-site.netlify.app` checks the live site end to end: status, free models, a background reply, an agent report, the page reader and the agents. It uses about two free requests.
+- **Smoke test.** `npm run smoke -- https://your-site.netlify.app` checks the live site end to end: status, free and media models, that paid features are refused, a background reply, an agent report, the page reader and the agents. It uses about two free requests.
 
 ### Free model limits
 
@@ -112,24 +124,29 @@ Browser (SolidJS PWA)
 | `src/lib/workspace.ts` | Code workspace: working copy, local commits, push (unit tested) |
 | `src/lib/terminal.ts` | Terminal commands (unit tested against a simulated GitHub) |
 | `src/lib/diff.ts` | Line diffs for `git diff` and change counts |
-| `src/lib/codeai.ts` | The Code workspace's AI assistant |
+| `src/lib/codeai.ts` | The Code workspace's AI assistant: its rounds of reading, writing and fixing |
+| `src/lib/codecontext.ts`, `src/lib/verify.ts` | Which files the AI is shown; checks on the files it writes (unit tested) |
 | `src/components/code/` | Code view: file tree, editor, AI panel, terminal, commit sheet |
 | `src/lib/web.ts`, `src/lib/tools.ts` | Web page reader, AI tools |
 | `netlify/edge-functions/` | `openrouter` proxy, `read` (web pages), `status` and `unlock` (the passcode) |
-| `netlify/shared/proxy.ts` | Path allowlist and free-model guard for the site key |
+| `netlify/shared/proxy.ts` | Path allowlist, guards for the site key, slow requests, picture downloads (unit tested) |
 | `netlify/shared/read.ts` | Fetches public web pages and turns them into text |
 | `netlify/shared/passcode.ts` | The passcode for paid models: signed device passes, limits on wrong guesses (unit tested) |
 | `netlify/shared/jobs.ts`, `netlify/functions/run-job.mts` | Replies that run on the server and keep going when the app is closed (unit tested) |
 | `public/agents/`, `scripts/import-agents.ts` | The Agency's agents (roster and briefs, MIT; see `public/agents/LICENSE.md`) and the script that imports them |
-| `src/lib/agents.ts`, `src/lib/agency.ts`, `netlify/shared/team.ts`, `src/components/agents/` | Agents screen: roster search, tasks, teams and reports; team prompts (unit tested) |
+| `netlify/shared/team.ts`, `netlify/shared/orchestrate.ts` | Agents' prompts; running a team: plan, work with tools, check, fixes, limits (unit tested) |
+| `src/lib/agents.ts`, `src/lib/agency.ts`, `src/lib/memory.ts`, `src/components/agents/` | Agents screen: roster search, tasks, teams, reports and memory (unit tested) |
 | `src/lib/jobs.ts` | Starts server replies and follows their progress |
 | `src/lib/route.ts`, `src/lib/catalog.ts` | What the site has set up (key, passcode) and the model list |
 | `src/lib/routing.ts` | Links in a message to read, and a model that can see pictures (unit tested) |
 | `src/lib/design.ts`, `src/components/design/` | Design studio: design types, prompts, reading designs out of replies (unit tested) |
 | `src/lib/cowork.ts`, `src/lib/coworkspace.ts`, `src/components/cowork/` | Cowork: file types, CSV, Word text, what the AI sees (unit tested); files, folders, zip, AI |
-| `src/lib/imageops.ts`, `src/components/media/ImageEditor.tsx` | Photo editor: pixel adjustments, crop and rotation maths (unit tested) |
+| `src/lib/imageops.ts`, `src/components/media/ImageEditor.tsx` | Photo editor: pixel adjustments, crop and rotation maths, retouching, enlarging (unit tested) |
+| `src/lib/mediaspec.ts` | What each picture, video and voice model can do, requests for them and prices (unit tested) |
+| `src/lib/gallery.ts`, `src/components/media/` | Making pictures and videos, following them, and keeping them on the device; the Images and Video screens |
 | `src/lib/audioops.ts`, `src/components/media/AudioEditor.tsx` | Audio editor: cut, fade, gain, speed, WAV encoding (unit tested) |
-| `src/lib/media-ai.ts` | Image creation and edits, transcription and speech through OpenRouter |
+| `src/lib/media-ai.ts`, `src/lib/openrouter.ts` | Picture edits, transcription and speech; requests to OpenRouter's media endpoints |
+| `src/lib/enhance.ts` | Improving a prompt |
 
 ## Deploy to Netlify
 
@@ -145,7 +162,7 @@ In Netlify, choose **Add new site → Import an existing project** and pick this
 ### On iPhone
 
 1. Open the site in **Safari**, tap **Share** → **Add to Home Screen** → **Add**. It opens full screen like an app.
-2. Chat, Code, Design, Cowork, Photo and Audio work straight away when the site has `OPENROUTER_API_KEY` set on Netlify (no key to paste on the phone). Replies keep going on the server when you leave the app.
+2. Chat, Code, Design, Cowork, Agents, photo editing and Audio work straight away when the site has `OPENROUTER_API_KEY` set on Netlify (no key to paste on the phone). Making pictures and videos needs paid models. Replies keep going on the server when you leave the app.
 3. To push code to GitHub from the phone, add a GitHub token in **Settings**.
 4. For paid models, enter the site's passcode once under **Settings → AI → Paid models**.
 

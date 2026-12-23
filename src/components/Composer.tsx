@@ -6,6 +6,7 @@ import { activeConversation, activeId, disconnectRepo, isStreaming, send, stop }
 import { AI_TOOLS, findTool } from "../lib/tools"
 import type { Attachment, RepoTarget } from "../lib/types"
 import { GitHubDialog, WebPageDialog } from "./AddDialogs"
+import { Enhance } from "./Enhance"
 import { IconCamera, IconFile, IconGitHub, IconImage, IconLink, IconPlus, IconSend, IconSparkle, IconStop, IconX } from "./icons"
 
 export function Composer(props: { autofocus?: boolean; draft?: () => string | undefined; onDraftUsed?: () => void }) {
@@ -227,6 +228,18 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
           </button>
         </Show>
         <span class="spacer" />
+        {/* Only once there's enough to work with, so the bar stays clear. */}
+        <Show when={text().trim().length > 12 && !streaming()}>
+          <Enhance
+            kind="chat"
+            text={text()}
+            onText={(t) => {
+              setText(t)
+              queueMicrotask(resize)
+            }}
+            onError={setError}
+          />
+        </Show>
         <Show
           when={streaming()}
           fallback={

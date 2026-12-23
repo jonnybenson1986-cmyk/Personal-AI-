@@ -7,6 +7,8 @@ import { DETACH } from "../../lib/jobs"
 import { errorMessage, isAbort, type JobHooks, resumeChat, streamChat } from "../../lib/providers"
 import { settings } from "../../lib/store"
 import { IconMenu, IconPalette, IconSend, IconStop, IconTrash } from "../icons"
+import { Enhance } from "../Enhance"
+import { ModelPicker } from "../ModelPicker"
 
 interface Version {
   prompt: string
@@ -238,6 +240,7 @@ export default function DesignView(props: { onMenu: () => void }) {
           <input class="name-input" value={design()!.title} onChange={(e) => setState("designs", (x) => x.id === state.active, "title", e.currentTarget.value || "Design")} aria-label="Design name" />
         </Show>
         <span class="spacer" />
+        <ModelPicker single />
         <Show when={design()}>
           <button class="button ghost small-button" onClick={newDesign}>
             New
@@ -317,6 +320,9 @@ export default function DesignView(props: { onMenu: () => void }) {
               }
             }}
           />
+          <Show when={!design() && input().trim() && streaming() === undefined}>
+            <Enhance kind="design" text={input()} onText={setInput} onError={setError} />
+          </Show>
           <Show
             when={streaming() === undefined}
             fallback={

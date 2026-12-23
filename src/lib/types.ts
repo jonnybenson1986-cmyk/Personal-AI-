@@ -91,6 +91,12 @@ export interface Settings {
   models: ModelRef[]
   /** Generate replies on the site's server, so they finish even if the app is closed. */
   background: boolean
+  /** Agents plan before they start and check the result (default on). */
+  agentPlan?: boolean
+  /** Code AI checks its files and fixes problems it finds (default on). */
+  codeAutoFix?: boolean
+  /** The media model last used for each kind of work. */
+  media?: { image?: string; edit?: string; video?: string; voice?: string; listen?: string }
 }
 
 export interface StreamEvents {

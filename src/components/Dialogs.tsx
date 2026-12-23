@@ -7,10 +7,10 @@ import { clearAll, settings, updateSettings } from "../lib/store"
 import type { Settings } from "../lib/types"
 import { IconX } from "./icons"
 
-export function Modal(props: { title: string; onClose: () => void; children: JSX.Element }) {
+export function Modal(props: { title: string; onClose: () => void; children: JSX.Element; wide?: boolean }) {
   return (
     <div class="modal-scrim" onClick={(e) => e.target === e.currentTarget && props.onClose()} onKeyDown={(e) => e.key === "Escape" && props.onClose()}>
-      <div class="modal" role="dialog" aria-modal="true" aria-label={props.title}>
+      <div class={`modal ${props.wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={props.title}>
         <div class="modal-head">
           <h2>{props.title}</h2>
           <button class="icon-button" aria-label="Close" onClick={props.onClose}>
@@ -130,8 +130,8 @@ export function SettingsDialog(props: { onClose: () => void }) {
     <Modal title="Settings" onClose={props.onClose}>
       <h3 class="section">AI</h3>
       <p class="muted small-text">
-        The AI runs on OpenRouter, using this site's own key, so free models (Gemma, Nemotron, MiniMax and more) work with no setup. Every other model
-        (GPT, Claude, Gemini, Grok and hundreds more) is paid: unlock them with the site's passcode, or add your own OpenRouter key.
+        The AI runs on OpenRouter, using this site's own key, so free models (Gemma, Nemotron, GLM and more) work with no setup. Every other model
+        (GPT, Claude, Gemini, Grok and hundreds more), and making pictures and videos, is paid: unlock them with the site's passcode, or add your own OpenRouter key.
       </p>
       <p class="small-text key-status">
         Status: <strong>{canChat() ? "ready" : "the site has no OpenRouter key yet: add one below"}</strong>

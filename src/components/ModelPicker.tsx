@@ -5,7 +5,8 @@ import { settings, updateSettings } from "../lib/store"
 import type { ModelInfo } from "../lib/types"
 import { IconCheck, IconChevron, IconColumns } from "./icons"
 
-export function ModelPicker() {
+/** `single`: for screens that use one model, where comparing two makes no sense (they use the first). */
+export function ModelPicker(props: { single?: boolean }) {
   const [open, setOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
   let root!: HTMLDivElement
@@ -22,7 +23,8 @@ export function ModelPicker() {
       { heading: "All other models · billed to your OpenRouter account", models: paid },
     ].filter((g) => g.models.length)
   }
-  const compare = () => settings.models.length > 1
+  const comparing = () => settings.models.length > 1
+  const compare = () => comparing() && !props.single
 
   const close = (e: MouseEvent) => !root.contains(e.target as Node) && setOpen(false)
   const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
@@ -43,14 +45,14 @@ export function ModelPicker() {
   }
 
   function toggleCompare() {
-    if (compare()) return updateSettings({ models: [settings.models[0]] })
+    if (comparing()) return updateSettings({ models: [settings.models[0]] })
     const first = settings.models[0]
     const other = catalog().find((m) => !sameModel(m, first))
     if (other) updateSettings({ models: [first, { id: other.id }] })
   }
 
   return (
-    <div class="picker" ref={root}>
+    <div class={`picker ${props.single ? "single" : ""}`} ref={root}>
       <button
         class="picker-button"
         onClick={() => {
@@ -59,7 +61,7 @@ export function ModelPicker() {
         }}
         aria-expanded={open()}
       >
-        <For each={settings.models}>
+        <For each={props.single ? settings.models.slice(0, 1) : settings.models}>
           {(m, i) => (
             <>
               <Show when={i() > 0}>
@@ -74,14 +76,16 @@ export function ModelPicker() {
       </button>
       <Show when={open()}>
         <div class="picker-menu" role="menu">
-          <button class={`compare-toggle ${compare() ? "on" : ""}`} onClick={toggleCompare}>
-            <IconColumns />
-            <span>
-              <strong>Compare side by side</strong>
-              <small>Send each message to two models at once</small>
-            </span>
-            <span class="switch" />
-          </button>
+          <Show when={!props.single}>
+            <button class={`compare-toggle ${compare() ? "on" : ""}`} onClick={toggleCompare}>
+              <IconColumns />
+              <span>
+                <strong>Compare side by side</strong>
+                <small>Send each message to two models at once</small>
+              </span>
+              <span class="switch" />
+            </button>
+          </Show>
           <Show when={catalog().length > 15}>
             <input
               class="text-input picker-search"

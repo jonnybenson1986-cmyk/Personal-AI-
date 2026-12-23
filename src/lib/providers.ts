@@ -128,6 +128,7 @@ export async function streamChat(req: ChatRequest): Promise<StreamResult> {
     )
 
   let served = false
+  let answered = false
   let notice: string | undefined
   for await (const raw of stream) {
     const chunk = raw as unknown as Chunk
@@ -141,10 +142,15 @@ export async function streamChat(req: ChatRequest): Promise<StreamResult> {
     const delta = choice?.delta
     if (delta?.reasoning) req.events.thinking(delta.reasoning)
     else for (const d of delta?.reasoning_details ?? []) if (d.text ?? d.summary) req.events.thinking(d.text ?? d.summary ?? "")
-    if (delta?.content) req.events.text(delta.content)
+    if (delta?.content) {
+      answered ||= delta.content.trim() !== ""
+      req.events.text(delta.content)
+    }
     if (choice?.finish_reason === "length") notice = "The response hit the length limit."
     if (choice?.finish_reason === "error") throw new Error("The model stopped with an error. Try again or pick another model.")
   }
+  // Nothing at all isn't a reply (the server's jobs check this too).
+  if (!answered) throw new Error("The model answered with nothing. Try again, or pick another model.")
   return { notice }
 }
 

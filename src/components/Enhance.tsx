@@ -1,0 +1,42 @@
+import { createSignal, Show } from "solid-js"
+import { enhance, type PromptKind } from "../lib/enhance"
+import { errorMessage } from "../lib/providers"
+import { IconSparkle, IconUndo } from "./icons"
+
+/** "Improve" next to a prompt box: rewrites what's typed for the tool it's for, with a way back. */
+export function Enhance(props: { kind: PromptKind; text: string; onText: (t: string) => void; onError: (e: string | undefined) => void; disabled?: boolean }) {
+  const [busy, setBusy] = createSignal(false)
+  // The original, while the box still holds the improved version of it.
+  const [was, setWas] = createSignal<{ from: string; to: string }>()
+  const undoable = () => !!was() && props.text === was()!.to
+  async function go() {
+    const from = props.text
+    setBusy(true)
+    props.onError(undefined)
+    try {
+      const to = await enhance(props.kind, from)
+      // Typed in the meantime: theirs wins.
+      if (props.text !== from) return
+      setWas({ from, to })
+      props.onText(to)
+    } catch (e) {
+      props.onError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Show
+      when={!undoable()}
+      fallback={
+        <button type="button" class="button ghost small-button" onClick={() => props.onText(was()!.from)}>
+          <IconUndo /> Back to mine
+        </button>
+      }
+    >
+      <button type="button" class="button ghost small-button" title="Rewrites your idea as a fuller prompt (uses the chat model)" disabled={busy() || !props.text.trim() || props.disabled} onClick={() => void go()}>
+        <IconSparkle /> <span class={busy() ? "shimmer" : ""}>{busy() ? "Improving…" : "Improve"}</span>
+      </button>
+    </Show>
+  )
+}
