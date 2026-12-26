@@ -39,11 +39,15 @@ export interface Source {
   url: string
   /** Only turned up in a search: it counts if the answer uses it (see usedSources). */
   found?: boolean
+  /** From a search of a few public sources, which may be well off the subject: never listed unless it's used. */
+  loose?: boolean
 }
 
 /** A failure from the AI provider, with its HTTP status when there was one. */
 export class ModelError extends Error {
   readonly code?: number
+  /** Lookups finished before it went wrong, so they needn't be made again. */
+  trail?: unknown[]
   constructor(message: string, code?: number) {
     super(message)
     this.code = code
@@ -339,14 +343,17 @@ export function note(into: LoopTarget, r: ToolResult) {
     const known = into.sources?.find((x) => x.url === s.url)
     if (!known) (into.sources ??= []).push({ ...s })
     // Turned up in a search, then opened.
-    else if (!s.found) delete known.found
+    else if (!s.found) {
+      delete known.found
+      delete known.loose
+    }
   }
 }
 
 /** The pages to list under an answer: the ones it opened or links to, or else the best few it found. */
 export function usedSources(sources: Source[], answer: string): Source[] {
   const used = sources.filter((s) => !s.found || answer.includes(s.url.replace(/\/$/, "")))
-  return used.length ? used : sources.slice(0, 3)
+  return used.length ? used : sources.filter((s) => !s.loose).slice(0, 3)
 }
 
 const size = (messages: unknown[]) => messages.reduce((n: number, m) => n + JSON.stringify(m).length, 0)

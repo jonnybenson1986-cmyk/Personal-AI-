@@ -255,3 +255,15 @@ test("reasoning is put back together to be returned, and citations are kept", as
   assert.equal(got.thinking, "First this.")
   assert.deepEqual(got.sources, [{ title: "News", url: "https://bbc.co.uk/a" }])
 })
+
+test("when the AI gives out partway, what it had looked up isn't lost", async () => {
+  const busy = new ModelError("Rate limited", 429)
+  const { d } = deps([{ calls: [["calculate", '{"expression":"2+2"}']] }, busy])
+  await assert.rejects(runChat(ask("2 + 2?", { tools: [CALCULATE] }), blank(), d), (e: ModelError) => {
+    assert.equal(e, busy)
+    assert.deepEqual((e.trail as { role: string }[]).map((m) => m.role), ["assistant", "tool"])
+    return true
+  })
+  // Nothing done yet: nothing to keep.
+  await assert.rejects(runChat(ask(), blank(), deps([new ModelError("Busy", 429)]).d), (e: ModelError) => e.trail === undefined)
+})

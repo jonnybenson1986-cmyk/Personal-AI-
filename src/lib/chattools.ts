@@ -80,6 +80,8 @@ export interface ToolSetting {
   paidSearch?: boolean
   /** The question is about software. */
   coding?: boolean
+  /** The question is about something whose version matters. */
+  versions?: boolean
   /** There's a project in this chat already. */
   project?: boolean
   /** They want something emailed. */
@@ -98,7 +100,7 @@ export function toolNames(s: ToolSetting): string[] {
     ...(s.paidSearch ? [] : ["web_search"]),
     "read_web_page",
     "search_wikipedia",
-    ...(s.coding ? ["check_package"] : []),
+    ...(s.coding || s.versions ? ["check_package"] : []),
     ...(s.coding || s.project ? ["write_files", "edit_file", "read_project_file"] : []),
     ...(s.running || s.project ? ["run_code"] : []),
     "convert_currency",

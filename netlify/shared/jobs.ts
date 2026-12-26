@@ -340,6 +340,8 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
       job.error = reason === "timeout" ? (input.team ? "The task took longer than 14 minutes. Carry on from here to finish it." : "The reply took longer than 14 minutes and was stopped.") : failed ? `${failed.name}: ${message}` : message
       if (failed && reason === "timeout") failed.error = "Ran out of time."
       if (e instanceof ModelError && e.code) job.code = e.code
+      // What it had looked up goes back to the app, which can carry on from there.
+      if (e instanceof ModelError && e.trail) job.handover = { calls: [], messages: e.trail }
     }
   } finally {
     clearTimeout(timer)

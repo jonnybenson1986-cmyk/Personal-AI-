@@ -13,6 +13,8 @@ export class JobError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** Lookups the server finished before it went wrong. */
+    readonly trail?: unknown[],
   ) {
     super(message)
   }
@@ -180,7 +182,7 @@ export async function followJob(id: string, events: StreamEvents, signal: AbortS
       }
       if (p.status === "error") {
         forget()
-        throw new JobError(p.error ?? "The reply failed.", p.code)
+        throw new JobError(p.error ?? "The reply failed.", p.code, p.handover?.messages)
       }
       if (p.status === "stopped") {
         forget()

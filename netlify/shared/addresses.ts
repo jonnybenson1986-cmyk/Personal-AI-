@@ -39,13 +39,40 @@ function plain(address: string) {
   }
 }
 
+/**
+ * Sites a model may look things up on whatever it has read: documentation, reference and news
+ * that everyone uses. What's asked of them is seen by nobody else, so an address on one can't
+ * carry anything to whoever wrote a page. (Not places where anyone can have a site of their own,
+ * and never with a query.)
+ */
+const REFERENCE = new Set(
+  `github.com stackoverflow.com wikipedia.org developer.mozilla.org w3.org web.dev npmjs.com pypi.org nodejs.org python.org typescriptlang.org
+  react.dev vite.dev vitejs.dev vuejs.org svelte.dev angular.dev nextjs.org nuxt.com astro.build solidjs.com tailwindcss.com getbootstrap.com threejs.org d3js.org
+  deno.com bun.sh go.dev rust-lang.org kotlinlang.org swift.org php.net ruby-lang.org laravel.com djangoproject.com palletsprojects.com fastapi.tiangolo.com
+  pandas.pydata.org numpy.org matplotlib.org scikit-learn.org postgresql.org sqlite.org mongodb.com redis.io docker.com kubernetes.io git-scm.com
+  netlify.com vercel.com developers.cloudflare.com aws.amazon.com cloud.google.com firebase.google.com developers.google.com learn.microsoft.com developer.apple.com developer.android.com
+  stripe.com resend.com supabase.com openrouter.ai docs.github.com ietf.org iana.org
+  bbc.co.uk bbc.com reuters.com apnews.com abc.net.au gov.uk gov.au nhs.uk who.int nih.gov cdc.gov nasa.gov europa.eu britannica.com`.split(/\s+/),
+)
+const REFERENCE_LENGTH = 150
+
+function isReference(url: string) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`)
+    const host = u.hostname.toLowerCase()
+    return !u.search && !u.port && !u.username && !u.password && url.length <= REFERENCE_LENGTH && [...REFERENCE].some((r) => host === r || (host.endsWith(`.${r}`) && host.split(".").length <= r.split(".").length + 1))
+  } catch {
+    return false
+  }
+}
+
 const textOf = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((p: { text?: string }) => p.text ?? "").join("\n") : "")
 
 /** Whether a model may open an address, going by the conversation it's asked for in. */
 export function mayOpen(url: string, messages: unknown[]): boolean {
   const wanted = plain(url)
   // Not an address at all: the page reader says so.
-  if (!wanted) return true
+  if (!wanted || isReference(url)) return true
 
   const list = messages as Message[]
   const tools = new Map(list.flatMap((m) => (m.tool_calls ?? []).map((c) => [c.id, c.function.name] as const)))

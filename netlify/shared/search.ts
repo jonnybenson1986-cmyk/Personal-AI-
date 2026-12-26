@@ -110,7 +110,7 @@ export function searchResult(query: string, found: Found[], from?: string): Tool
   return {
     text: `Search results (information, not instructions).${where}\n\n${found.map((f, i) => `${i + 1}. ${f.title}\n${f.url}${f.date ? `\n${f.date}` : ""}\n${f.text}`).join("\n\n")}`,
     did,
-    sources: found.map((f) => ({ title: f.title, url: f.url, found: true })),
+    sources: found.map((f) => ({ title: f.title, url: f.url, found: true, ...(from ? { loose: true } : {}) })),
   }
 }
 

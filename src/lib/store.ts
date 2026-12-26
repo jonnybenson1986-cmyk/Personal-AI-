@@ -202,6 +202,8 @@ export function send(text: string, attachments: Attachment[], tool?: string, rep
     if (target) c.repo = { ...target }
     if (cowork) c.cowork = true
     if (specialist) c.specialist = specialist
+    // Moving on: work that was waiting to be carried on isn't needed any more.
+    for (const r of c.turns.at(-1)?.replies ?? []) r.route = r.progress = undefined
     c.turns.push(turn)
   })
   answer(id, turn.id)
@@ -320,7 +322,10 @@ async function settle(run: Promise<{ notice?: string }>, update: (fn: (r: Reply)
     })
   } catch (error) {
     update((r) => {
+      // What it had done by then is kept, so it can carry on from there.
+      const { route, progress } = r
       over(r)
+      if (!isAbort(error) && progress?.trail.length) Object.assign(r, { route, progress })
       if (isAbort(error)) r.status = "stopped"
       else {
         r.status = "error"
@@ -330,6 +335,16 @@ async function settle(run: Promise<{ notice?: string }>, update: (fn: (r: Reply)
   } finally {
     done()
   }
+}
+
+/** Goes on with a reply that failed partway, from the last step it finished. */
+export function carryOn(convId: string, turnId: string, replyId: string) {
+  replyUpdater(convId, turnId, replyId)((r) => {
+    r.status = "streaming"
+    r.error = undefined
+    r.text = ""
+  })
+  void resumeOne(convId, turnId, replyId, undefined)
 }
 
 /** Picks up a reply that kept going on the server while the app was closed. */
@@ -498,7 +513,7 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
   const coding = aboutCode(current.text) || current.tool === "code" || !!snapshot.repo
   const tools = saved.route?.tools ??
     (canUseTools(model)
-      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding, running: coding || current.attachments.some((a) => !isImage(a)) || level === "deep", project: hasProject, mailing: aboutEmail([current, ...history.slice(-2)].map((t) => t.text).join("\n")), comparing })
+      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding, running: coding || current.attachments.some((a) => !isImage(a)) || level === "deep", versions: mustSearch(current.text), project: hasProject, mailing: aboutEmail([current, ...history.slice(-2)].map((t) => t.text).join("\n")), comparing })
       : [])
   // What it remembers about today's world may be wrong, unless the user gave it the page or file to go by.
   const first = saved.route ? saved.route.first : tools.includes("web_search") && !current.attachments.length && mustSearch(current.text) ? "web_search" : undefined

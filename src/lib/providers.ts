@@ -179,7 +179,6 @@ interface StretchRequest extends Stretch {
   signal: AbortSignal
   events: StreamEvents
   job?: JobHooks
-  context?: ToolContext
 }
 
 /** Runs one stretch, on the server if it can. */
@@ -243,18 +242,32 @@ async function here(req: StretchRequest): Promise<StreamResult & { handover?: Ha
     progress: show,
     patience: 8,
   })
-  await runChat({ messages: req.messages, tools: toolSpecs(req.tools ?? []), check: req.check, long: req.long, first: req.first, budget: charBudget(contextWindow(model)) }, into, {
-    call,
-    changed: show,
-    use: async (c, args) => (req.context ? runTool(c, args, req.context) : { text: "Error: that isn't available here." }),
-  })
+  // Tools are handed over to be used by reply(), just as they are by the server.
+  const handover = await runChat({ messages: req.messages, tools: toolSpecs(req.tools ?? []), check: req.check, long: req.long, first: req.first, budget: charBudget(contextWindow(model)) }, into, { call, changed: show, use: async () => undefined })
   await show()
-  return { notice: into.notice }
+  return { notice: into.notice, ...(handover ? { handover } : {}) }
 }
 
 /** How often broken code in an answer is sent back, and how often one run may be started again after the app closed. */
 const MOST_FIXES = 2
 const MOST_TRIES = 3
+/** Seconds to wait, each time, when the AI is busy partway through some work: free models often are. */
+const BUSY_WAITS = [15, 30, 45]
+
+/** Whether it's worth asking again in a while. */
+function isBusy(error: unknown) {
+  const status = Number(statusOf(error) ?? 0)
+  const message = error instanceof Error ? error.message : ""
+  return (status === 429 && !/per.?day|daily/i.test(message)) || [500, 502, 503, 504].includes(status) || /couldn't reach openrouter/i.test(message)
+}
+
+const pause = (seconds: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const stop = () => (clearTimeout(timer), reject(signal.reason))
+    const timer = setTimeout(() => (signal.removeEventListener("abort", stop), resolve()), seconds * 1000)
+    if (signal.aborted) stop()
+    else signal.addEventListener("abort", stop, { once: true })
+  })
 
 export interface ReplyRequest extends Stretch {
   credentials: Credentials
@@ -304,14 +317,32 @@ export async function reply(req: ReplyRequest): Promise<StreamResult> {
     return { ...at, trail: [...at.trail, { role: "assistant", content: answer }, { role: "user", content: fixIt(r.told) }], fixes: (at.fixes ?? 0) + 1 }
   }
 
+  let waits = 0
   // The model's own limits end this; the count here only guards against a fault.
-  for (let i = 0; i <= (req.long ? LONG_ROUNDS : CHAT_ROUNDS) + 2 + MOST_FIXES; i++) {
+  for (let i = 0; i <= (req.long ? LONG_ROUNDS : CHAT_ROUNDS) + 2 + MOST_FIXES + BUSY_WAITS.length; i++) {
     if (!at.handover) {
-      const result = await withKey((): Promise<StreamResult & { handover?: Handover }> => {
-        const running = resume
-        resume = undefined
-        return running ? followJob(running.job, restartEvents(events, running.clear), req.signal) : stretch({ ...req, events, messages: [...req.messages, ...at.trail] })
-      })
+      let result: StreamResult & { handover?: Handover }
+      try {
+        result = await withKey((): Promise<StreamResult & { handover?: Handover }> => {
+          const running = resume
+          resume = undefined
+          return running ? followJob(running.job, restartEvents(events, running.clear), req.signal) : stretch({ ...req, events, messages: [...req.messages, ...at.trail] })
+        })
+      } catch (e) {
+        const { trail } = e as { trail?: unknown[] }
+        if (trail?.length) {
+          at = { ...at, ...shown, trail: [...at.trail, ...trail] }
+          req.keep?.(at)
+        }
+        // Nothing done yet: one more go. Partway through some work: worth waiting longer for.
+        if (!isBusy(e) || waits >= (at.trail.length ? BUSY_WAITS.length : 1)) throw e
+        const wait = BUSY_WAITS[waits++]
+        steps({ doing: [`The AI is busy just now: trying again in ${wait} seconds`] })
+        await pause(wait, req.signal)
+        events.restart?.()
+        steps({})
+        continue
+      }
       if (!result.handover) {
         const again = await proved()
         if (!again) return { notice: together(result.notice, !refused && ownKeyRefused() && KEY_SET_ASIDE) }

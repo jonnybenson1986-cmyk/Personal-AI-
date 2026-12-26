@@ -52,6 +52,17 @@ const ENOUGH = "That's all the looking up for this question. Answer now from wha
 /** Runs a reply. Gives a handover when it can't go on without the user's device. */
 export async function runChat(input: ChatInput, into: ChatTarget, deps: ChatDeps): Promise<Handover | undefined> {
   const messages = [...input.messages]
+  try {
+    return await converse(messages, input, into, deps)
+  } catch (e) {
+    const since = messages.slice(input.messages.length)
+    const done = since.findLastIndex((m) => (m as { role?: string }).role === "tool")
+    if (e instanceof ModelError && done >= 0) e.trail = since.slice(0, done + 1)
+    throw e
+  }
+}
+
+async function converse(messages: unknown[], input: ChatInput, into: ChatTarget, deps: ChatDeps): Promise<Handover | undefined> {
   const waiting = await toolLoop(messages, into, input.tools ?? [], {
     ...deps,
     rounds: input.long ? LONG_ROUNDS : CHAT_ROUNDS,

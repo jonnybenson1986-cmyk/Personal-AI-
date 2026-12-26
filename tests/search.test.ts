@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { telling } from "../src/lib/websearch.ts"
+import { about, telling } from "../src/lib/websearch.ts"
 import { mayOpen } from "../netlify/shared/addresses.ts"
 import { purgeLimits } from "../netlify/shared/limit.ts"
 import { toolsFor } from "../netlify/shared/orchestrate.ts"
@@ -116,4 +116,22 @@ test("a search is cut down to the words that matter for places that want every o
   assert.equal(telling("What is the latest version of React?", 4), "React")
   assert.equal(telling("how do I fix a netlify background function timeout error", 4), "fix netlify background function")
   assert.equal(telling("what is it", 4), "what is it")
+})
+
+test("results that have nothing to do with the question are left out", () => {
+  assert.equal(telling("Vite latest version release notes what's new", 4), "Vite")
+  assert.ok(about("Vite release notes", "Vite (software) (Wikipedia) Vite is a build tool"))
+  assert.ok(!about("Vite release notes", "Dragostea din tei is a song by O-Zone"))
+  assert.ok(!about("harbour lamps Whitby", "Whitby is a town"))
+  // One from a few public sources is only listed when the answer used it.
+  const into: LoopTarget = { text: "" }
+  note(into, searchResult("x", [{ title: "A", url: "https://a.example/1", text: "" }], "Wikipedia"))
+  assert.deepEqual(usedSources(into.sources!, "I couldn't find it."), [])
+  assert.equal(usedSources(into.sources!, "See https://a.example/1").length, 1)
+})
+
+test("well-known reference sites can always be looked at, but not places anyone can set up", () => {
+  const messages = [{ role: "user", content: "What's new in Vite?" }, { role: "assistant", content: null, tool_calls: [{ id: "c", function: { name: "web_search" } }] }, { role: "tool", tool_call_id: "c", content: "Nothing about it" }]
+  for (const ok of ["https://vite.dev/blog/", "https://github.com/vitejs/vite/releases", "docs.python.org/3/library/json.html", "https://en.wikipedia.org/wiki/Vite"]) assert.equal(mayOpen(ok, messages), true, ok)
+  for (const no of ["https://github.com/search?q=harbour+lamps", "https://evil.github.io/x", "https://me.netlify.app/x", "https://github.com.evil.example/x", "https://harbour.lamps.github.com/x", "https://a:b@github.com/x", "https://github.com:8443/x", `https://github.com/${"x".repeat(200)}`, "https://notgithub.com/x"]) assert.equal(mayOpen(no, messages), false, no)
 })

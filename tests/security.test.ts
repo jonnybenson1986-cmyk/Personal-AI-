@@ -153,7 +153,9 @@ test("before that, a plain address the model knows is fine, but not one with som
   const chat = [user("What's on the BBC news page?")]
   assert.equal(mayOpen("https://www.bbc.co.uk/news", chat), true)
   assert.equal(mayOpen("https://www.bbc.co.uk/search?q=Harbour+Lamps", chat), false)
-  assert.equal(mayOpen(`https://www.bbc.co.uk/${"x".repeat(80)}`, chat), false)
+  assert.equal(mayOpen("https://shop.example/news", chat), true)
+  assert.equal(mayOpen(`https://shop.example/${"x".repeat(80)}`, chat), false)
+  assert.equal(mayOpen(`https://www.bbc.co.uk/${"x".repeat(180)}`, chat), false)
   // Sums and failed lookups aren't something that was read, so they can't vouch for an address either.
   assert.equal(mayOpen("https://a.example/?q=1", [...chat, ...result("calculate", "Error: https://a.example/?q=1 isn't a date")]), false)
   assert.equal(mayOpen("https://a.example/?q=1", [...chat, ...result("read_file", "Error: there's no file called https://a.example/?q=1")]), false)

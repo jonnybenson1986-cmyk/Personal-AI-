@@ -367,3 +367,18 @@ test("when an answer is written again, the app is given all of it", async () => 
   assert.equal(await text("text=5"), "Four.") // it had 5 characters of the first version
   assert.equal(await text("text=2&rev=1"), "ur.")
 })
+
+test("a job that fails partway gives back what it had done", async () => {
+  const { store } = memoryStore()
+  let asked = 0
+  globalThis.fetch = (async () => {
+    if (asked++) return new Response('{"error":{"message":"Rate limited: per-day"}}', { status: 429 })
+    return new Response(sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "calculate", arguments: '{"expression":"2+2"}' } }] }, finish_reason: "tool_calls" }] }, "[DONE]"))
+  }) as typeof fetch
+  const calculate = { type: "function", function: { name: "calculate", description: "Sums", parameters: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] } } }
+  const { json } = await api(store, "POST", "/api/jobs", { input: { ...input, tools: [calculate] }, secrets: { openrouterKey: "sk-or-mine" } })
+  await runJob(json.id, { openrouterKey: "sk-or-mine" }, { store, env: env({}) })
+  const { json: job } = await api(store, "GET", `/api/jobs/${json.id}`)
+  assert.deepEqual([job.status, job.code, job.activity], ["error", 429, ["Calculated"]])
+  assert.deepEqual([job.handover.calls, job.handover.messages.map((m: any) => m.role)], [[], ["assistant", "tool"]])
+})

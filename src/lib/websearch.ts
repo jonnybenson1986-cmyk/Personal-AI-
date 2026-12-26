@@ -12,24 +12,46 @@ const strip = (html: string) => {
 }
 const day = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10)
 
-const FILLER = new Set("a an the of in on for to and or with from by at is are was what whats which who how do does did can i my me your you it this that latest newest current version new best using use".split(" "))
+const FILLER = new Set("a an the of in on for to and or with from by at is are was what whats which who how do does did can i my me your you it this that latest newest current version versions new best using use release releases released notes changelog update updates news docs documentation guide tutorial official website whats what's".split(" "))
 /** The words of a search that say the most, in their order. */
 export const telling = (query: string, most: number) => {
-  const words = query.replace(/[“”"'?!,;:()]/g, " ").split(/\s+/).filter(Boolean)
+  const words = query.replace(/['’]s\b/gi, "").replace(/[“”"'’?!,;:()]/g, " ").split(/\s+/).filter(Boolean)
   const kept = words.filter((w) => !FILLER.has(w.toLowerCase()))
   return (kept.length ? kept : words).slice(0, most).join(" ")
 }
 
+/** Asking what came out lately, which a project's own releases say best. */
+const RELEASES = /\b(versions?|releases?d?|changelog|what'?s new|breaking changes?|upgrad\w+|migrat\w+)\b/i
 /** Questions Stack Overflow could help with. */
-const TECHNICAL = /\b(api|sdk|code|function|error|exception|library|framework|package|npm|pip|javascript|typescript|python|java|rust|golang|php|ruby|sql|css|html|react|vue|svelte|angular|node|deno|bun|docker|kubernetes|git|linux|bash|regex|json|http|server|database|deploy\w*|netlify|vercel|aws|install\w*|compile\w*|debug\w*)\b/i
+const TECHNICAL = /\b(vite|webpack|next\.?js|nuxt|astro|tailwind|django|flask|laravel|rails|flutter|android|ios|swift|kotlin|open[- ]source|github|api|sdk|code|function|error|exception|library|framework|package|npm|pip|javascript|typescript|python|java|rust|golang|php|ruby|sql|css|html|react|vue|svelte|angular|node|deno|bun|docker|kubernetes|git|linux|bash|regex|json|http|server|database|deploy\w*|netlify|vercel|aws|install\w*|compile\w*|debug\w*)\b/i
 
 async function wikipedia(query: string, get: GetJson, signal: AbortSignal): Promise<Found[]> {
-  const params = new URLSearchParams({ action: "query", format: "json", origin: "*", generator: "search", gsrsearch: query, gsrlimit: "3", prop: "extracts|info", exintro: "1", explaintext: "1", exlimit: "3", inprop: "url" })
+  const params = new URLSearchParams({ action: "query", format: "json", origin: "*", generator: "search", gsrsearch: telling(query, 6), gsrlimit: "3", prop: "extracts|info", exintro: "1", explaintext: "1", exlimit: "3", inprop: "url" })
   const { query: q } = await get<{ query?: { pages?: Record<string, { index: number; title: string; extract?: string; fullurl: string }> } }>(`https://en.wikipedia.org/w/api.php?${params}`, signal)
   return Object.values(q?.pages ?? {})
     .filter((p) => p.extract?.trim())
     .sort((a, b) => a.index - b.index)
     .map((p) => ({ title: `${p.title} (Wikipedia)`, url: p.fullurl, text: p.extract!.trim().slice(0, 900) }))
+    // It gives something for any words at all, however far off.
+    .filter((f) => about(query, `${f.title} ${f.text.slice(0, 400)}`))
+}
+
+/** Whether a text mentions what a search is mostly about. */
+export const about = (query: string, text: string) => {
+  const low = text.toLowerCase()
+  const words = telling(query, 6).toLowerCase().split(" ")
+  return words.filter((w) => low.includes(w)).length >= Math.min(2, words.length)
+}
+
+/** Well-known projects on GitHub, with where their site is and what their latest release says. */
+async function github(query: string, get: GetJson, signal: AbortSignal): Promise<Found[]> {
+  const { items = [] } = await get<{ items?: { full_name: string; description?: string; homepage?: string; html_url: string; stargazers_count: number; pushed_at: string }[] }>(`https://api.github.com/search/repositories?per_page=5&q=${encodeURIComponent(telling(query, 3))}`, signal)
+  const known = items.filter((i) => i.stargazers_count >= 500).slice(0, 2)
+  const latest = known[0] && RELEASES.test(query) ? await get<{ tag_name: string; published_at: string; html_url: string; body?: string }>(`https://api.github.com/repos/${known[0].full_name}/releases/latest`, signal).catch(() => undefined) : undefined
+  return [
+    ...(latest ? [{ title: `${known[0].full_name} ${latest.tag_name}: the latest release (GitHub)`, url: latest.html_url, date: latest.published_at.slice(0, 10), text: (latest.body ?? "").trim().slice(0, 1_200) || `The latest release is ${latest.tag_name}.` }] : []),
+    ...known.map((i) => ({ title: `${i.full_name} (GitHub)`, url: i.html_url, date: i.pushed_at.slice(0, 10), text: `${i.description ?? ""}${i.homepage ? ` Its website: ${i.homepage}` : ""} ${i.stargazers_count} stars.` })),
+  ]
 }
 
 async function hackerNews(query: string, since: SearchAsk["since"], get: GetJson, signal: AbortSignal): Promise<Found[]> {
@@ -64,8 +86,9 @@ async function stackOverflowFor(query: string, get: GetJson, signal: AbortSignal
 
 /** What free public sources have on something. One being down doesn't stop the others. */
 async function publicSearch(ask: SearchAsk, get: GetJson, signal: AbortSignal): Promise<{ found: Found[]; from: string }> {
-  const technical = TECHNICAL.test(ask.query)
+  const technical = TECHNICAL.test(ask.query) || RELEASES.test(ask.query)
   const parts: [string, Promise<Found[]>][] = [
+    ...(technical ? [["GitHub", github(ask.query, get, signal)] as [string, Promise<Found[]>]] : []),
     ...(technical ? [["Stack Overflow", stackOverflow(ask.query, get, signal)] as [string, Promise<Found[]>]] : []),
     ...(ask.news || ask.since ? [] : [["Wikipedia", wikipedia(ask.query, get, signal)] as [string, Promise<Found[]>]]),
     ["Hacker News", hackerNews(ask.query, ask.since, get, signal)],

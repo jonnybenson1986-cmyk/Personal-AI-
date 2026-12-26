@@ -6,7 +6,7 @@ import { toolNames, toolSpecs } from "../src/lib/chattools.ts"
 import { fixIt, isFault, programIn } from "../src/lib/proof.ts"
 import { SANDBOX_FRAME, SANDBOX_POLICY, sandboxResponse } from "../netlify/shared/sandbox.ts"
 import { asFunction, bundlePage, fileFor, packageUrl, program, toCommonJs, watchLoops } from "../src/lib/sandbox/prepare.ts"
-import { describeRun, didRun, isPicture, type Outcome, record } from "../src/lib/sandbox/report.ts"
+import { describeRun, didRun, isPicture, type Outcome, record, withoutMade } from "../src/lib/sandbox/report.ts"
 
 const outcome = (o: Partial<Outcome> & { text?: string } = {}): Outcome => ({ ok: true, ms: 800, files: [], output: o.text ? [{ text: o.text, error: !o.ok }] : [], ...o })
 
@@ -100,6 +100,13 @@ test("what's kept with a reply has limits", () => {
   assert.deepEqual(r.files, [{ name: "a.png", type: "image/png", size: 3, data: "AQID" }, { name: "big.bin", type: "application/octet-stream", size: 4_000_000 }])
   assert.ok(isPicture(r.files![0]) && !isPicture(r.files![1]))
   assert.equal(record("python", "y".repeat(40_000), outcome()).code, undefined)
+})
+
+test("a picture named in the answer isn't shown as a dead link when it's already below", () => {
+  const runs = [record("python", "x", outcome({ files: [{ path: "out/chart 1.png", bytes: new Uint8Array([1]) }] }))]
+  assert.equal(withoutMade("Here:\n\n![Sales](sandbox:/work/out/chart%201.png)\n\nDone", runs), "Here:\n\n\n\nDone")
+  for (const text of ["![x](https://a.example/chart%201.png)", "![x](other.png)", "[chart](chart.png)"]) assert.equal(withoutMade(text, runs), text)
+  assert.equal(withoutMade("![x](a.png)", undefined), "![x](a.png)")
 })
 
 const fence = (lang: string, code: string) => `Here:\n\n\`\`\`${lang}\n${code}\n\`\`\`\n`

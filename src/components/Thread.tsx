@@ -3,8 +3,9 @@ import { catalog } from "../lib/catalog"
 import { isImage } from "../lib/history"
 import { modelLabel } from "../lib/models"
 import { NOBODY } from "../lib/roster"
+import { withoutMade } from "../lib/sandbox/report"
 import type { Specialist } from "../lib/specialists"
-import { conversations, editAndResend, isStreaming, regenerate, setSpecialist } from "../lib/store"
+import { carryOn, conversations, editAndResend, isStreaming, regenerate, setSpecialist } from "../lib/store"
 import { findTool } from "../lib/tools"
 import { EmailCard } from "./EmailCard"
 import { Markdown } from "./Markdown"
@@ -101,7 +102,7 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
         </div>
       </Show>
       <Show when={r().text}>
-        <Markdown text={r().text} />
+        <Markdown text={withoutMade(r().text, r().runs)} />
       </Show>
       <Show when={r().runs?.length}>
         <Runs runs={r().runs!} />
@@ -133,7 +134,17 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
       <Show when={conversations.find((c) => c.id === props.convId)}>{(conv) => <ProjectCard conv={conv()} turnId={props.turn.id} reply={r()} />}</Show>
       <PushCard reply={r()} repo={props.turn.repo} convId={props.convId} />
       <Show when={r().error}>
-        <div class={r().status === "error" ? "notice error" : "notice"}>{r().error}</div>
+        <div class={r().status === "error" ? "notice error" : "notice"}>
+          {r().error}
+          <Show when={r().status === "error" && r().progress && props.last}>
+            <div class="carry-on">
+              <button class="button ghost small-button" onClick={() => carryOn(props.convId, props.turn.id, r().id)}>
+                Carry on from here
+              </button>
+              <span class="small-text">The steps above are kept.</span>
+            </div>
+          </Show>
+        </div>
       </Show>
       <Show when={r().status === "stopped"}>
         <div class="muted small-text">Stopped</div>

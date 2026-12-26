@@ -4565,3 +4565,11 @@ button.specialist-tag:hover {
 .tool-status li + li {
   margin-top: 4px;
 }
+
+.carry-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
