@@ -14,9 +14,13 @@ export function blobJobStore(): JobStore {
 }
 
 /** Per-visitor request counters (see limit.ts). */
-export function blobLimitStore() {
+export const blobLimitStore = () => counters("rate-limits")
+/** Which emails have been sent, by their id alone, and how many today (see email.ts). */
+export const blobEmailStore = () => counters("emails")
+
+function counters(name: string) {
   // Strong consistency: an eventually consistent read can return an old count, so the limit would never bite.
-  const store = getStore({ name: "rate-limits", consistency: "strong" })
+  const store = getStore({ name, consistency: "strong" })
   return {
     get: (key: string) => store.get(key, { type: "json" }),
     set: async (key: string, value: unknown) => void (await store.setJSON(key, value)),

@@ -69,3 +69,4 @@ export const IconHub = () =>
   )
 export const IconSearch = () => base(<><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></>)
 export const IconMusic = () => base(<><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></>)
+export const IconMail = () => base(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M4 7l8 6 8-6" /></>, 16)

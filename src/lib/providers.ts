@@ -337,7 +337,7 @@ export async function reply(req: ReplyRequest): Promise<StreamResult> {
           doing[i] = text
           showDoing()
         }
-        return { id: c.id, result: await runTool(c, argsOf(c.args), { ...req.context, now }) }
+        return { id: c.id, result: await runTool(c, argsOf(c.args), { ...req.context, now, callId: `${at.trail.length}.${i} ${c.id}` }) }
       }),
     )
     const did = { text: "", activity: [...at.activity], sources: [...at.sources] }
@@ -429,13 +429,13 @@ export async function serverStatus(sitePass?: string) {
   try {
     const res = await fetch("/api/status", { headers: sitePass ? { "x-site-pass": sitePass } : {} })
     if (res.ok) {
-      const body = (await res.json()) as { serverKey?: boolean; passcode?: boolean; paidUnlocked?: boolean; search?: boolean }
-      return { serverKey: !!body.serverKey, passcode: !!body.passcode, paidUnlocked: body.paidUnlocked === true, search: body.search === true, known: true }
+      const body = (await res.json()) as { serverKey?: boolean; passcode?: boolean; paidUnlocked?: boolean; search?: boolean; email?: boolean; emailFrom?: string; emailNeeds?: string }
+      return { serverKey: !!body.serverKey, passcode: !!body.passcode, paidUnlocked: body.paidUnlocked === true, search: body.search === true, email: body.email === true, emailFrom: body.emailFrom, emailNeeds: body.emailNeeds, known: true }
     }
   } catch {
     // Offline: only keys entered in the app count.
   }
-  return { serverKey: false, passcode: false, paidUnlocked: false, search: false, known: false }
+  return { serverKey: false, passcode: false, paidUnlocked: false, search: false, email: false, emailFrom: undefined, emailNeeds: undefined, known: false }
 }
 
 /** Swaps the owner's passcode for this device's pass; throws with the server's reason. */

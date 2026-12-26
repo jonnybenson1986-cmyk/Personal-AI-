@@ -6,6 +6,7 @@ import { NOBODY } from "../lib/roster"
 import type { Specialist } from "../lib/specialists"
 import { conversations, editAndResend, isStreaming, regenerate, setSpecialist } from "../lib/store"
 import { findTool } from "../lib/tools"
+import { EmailCard } from "./EmailCard"
 import { Markdown } from "./Markdown"
 import { ProjectCard } from "./ProjectCard"
 import { PushCard } from "./PushCard"
@@ -105,6 +106,7 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
       <Show when={r().runs?.length}>
         <Runs runs={r().runs!} />
       </Show>
+      <For each={r().emails}>{(d) => <EmailCard convId={props.convId} replyId={r().id} draft={d} live={r().status === "streaming"} />}</For>
       <Show when={r().checking}>
         <p class="small-text shimmer" role="status">
           Checking the answer…
@@ -235,6 +237,7 @@ export function Thread(props: { conv: Conversation }) {
   let scroller!: HTMLDivElement
   let inner!: HTMLDivElement
   let pinned = true
+  let lastTop = 0
   const toBottom = () => scroller.scrollTo({ top: scroller.scrollHeight })
 
   // Follow new content while the reader is at the bottom; stop if they scroll up.
@@ -258,7 +261,13 @@ export function Thread(props: { conv: Conversation }) {
     <div
       class="thread"
       ref={scroller}
-      onScroll={() => (pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80)}
+      onScroll={() => {
+        // Something tall can turn up between a scroll and hearing about it, which looks like being
+        // far from the end. Only going up means the reader has left it.
+        const top = scroller.scrollTop
+        pinned = scroller.scrollHeight - top - scroller.clientHeight < 80 || (pinned && top >= lastTop)
+        lastTop = top
+      }}
     >
       <div class="thread-inner" ref={inner}>
         <For each={props.conv.turns}>{(turn, i) => <TurnView turn={turn} conv={props.conv} last={i() === props.conv.turns.length - 1} />}</For>

@@ -4,6 +4,7 @@
 import { calculateTool, filePart, pageText, readPageTool, type ToolCall, type ToolResult } from "../../netlify/shared/toolloop.ts"
 import { cleanPath } from "./changes.ts"
 import { excerpt, searchChats } from "./chattools.ts"
+import { type EmailDraft, outcomeOf } from "./email.ts"
 import { decodeText, isImage } from "./history.ts"
 import { type FileEdit, type ProjectFiles, stateOf, swap, toEdits } from "./project.ts"
 import { describeRun, didRun, type Language, type Outcome, record, type RunRecord } from "./sandbox/report.ts"
@@ -24,6 +25,10 @@ export interface ToolContext {
   siteSearch?: boolean
   sitePass?: string
   signal: AbortSignal
+  /** Which call this is, so a draft is the same one when the app is opened again. (By its place too: some models give every call the same id.) */
+  callId?: string
+  /** Shows the user a draft and waits until they've decided. */
+  askAbout?(draft: Record<string, unknown>, callId: string): Promise<EmailDraft>
   /** Says what's going on now, for something that has stages. */
   now?(doing: string): void
 }
@@ -209,6 +214,10 @@ async function run(name: string, a: Record<string, unknown>, c: ToolContext): Pr
       if (!s("code") && !path) return fail(`${s("path") ? `there's no ${s("path")} in the project` : "there was no code to run"}${Object.keys(project).length ? `. Its files are: ${Object.keys(project).join(", ")}` : ""}`)
       const r = await runProgram({ language: a.language as Language, ...(path ? { path } : { code: String(a.code) }), files: a.files as { path: string; content: string }[] | undefined, test: s("test") || undefined, input: a.input === undefined ? undefined : String(a.input) }, c)
       return { text: r.told, did: r.did, ...(r.outcome.broke ? {} : { run: r.record }) }
+    }
+    case "draft_email": {
+      if (!c.askAbout || !c.callId) return fail("email can't be drafted here. Write it in your answer instead")
+      return outcomeOf(await c.askAbout(a, c.callId))
     }
     case "write_files": {
       if (!c.project) return fail("there's no project here")

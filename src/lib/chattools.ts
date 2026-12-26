@@ -52,6 +52,19 @@ export const RUN_CODE = toolSpec(
   ["language"],
 )
 
+/** Shows the user a draft and waits for them (email.ts). It has no way to send one. */
+export const DRAFT_EMAIL = toolSpec(
+  "draft_email",
+  "Shows the user an email to check. Nothing is sent by this: they can change it, send it, or decide not to, and you're told what they did. Call it when they want something sent by email, instead of writing the email in your answer.",
+  {
+    to: { type: "array", items: { type: "string" }, description: "Addresses the user gave. Leave it empty if they haven't given one; never guess" },
+    cc: { type: "array", items: { type: "string" } },
+    subject: text("A short, specific subject"),
+    body: text("The whole message in plain text (no Markdown), ready to send"),
+  },
+  ["to", "subject", "body"],
+)
+
 export interface ToolSetting {
   /** Small talk and rewording need nothing. */
   smallTalk: boolean
@@ -69,6 +82,8 @@ export interface ToolSetting {
   coding?: boolean
   /** There's a project in this chat already. */
   project?: boolean
+  /** They want something emailed. */
+  mailing?: boolean
   /** Something in it could be worked out by a program: it's about code or data, or there's a file. */
   running?: boolean
   /** Two models are answering side by side: neither should save things, or it'd happen twice. */
@@ -91,13 +106,14 @@ export function toolNames(s: ToolSetting): string[] {
     ...(s.memory && s.otherChats ? ["search_past_chats"] : []),
     ...(s.memory && !s.comparing ? ["remember"] : []),
     ...(!s.comparing ? ["save_file"] : []),
+    ...(s.mailing && !s.comparing ? ["draft_email"] : []),
     ...(s.cowork ? ["list_files", "read_file"] : []),
     ...(s.repo ? ["list_repo_files", "read_repo_file"] : []),
     ...(s.cut ? ["read_attachment"] : []),
   ]
 }
 
-export const toolSpecs = (names: string[]): ToolSpec[] => names.flatMap((n) => (n === "calculate" ? CALCULATE : n === "read_web_page" ? READ_WEB_PAGE : n === "web_search" ? WEB_SEARCH : n === "run_code" ? RUN_CODE : (DEVICE[n] ?? PROJECT.find((t) => t.function.name === n) ?? [])))
+export const toolSpecs = (names: string[]): ToolSpec[] => names.flatMap((n) => (n === "calculate" ? CALCULATE : n === "read_web_page" ? READ_WEB_PAGE : n === "web_search" ? WEB_SEARCH : n === "run_code" ? RUN_CODE : n === "draft_email" ? DRAFT_EMAIL : (DEVICE[n] ?? PROJECT.find((t) => t.function.name === n) ?? [])))
 
 const COMMON = new Set("the and for are was were you your with that this from have has what when where which about would could should there their they them then than into just like some more also been will can did does how why who our out not but all any".split(" "))
 const words = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w))

@@ -72,6 +72,9 @@ export const aboutCode = (text: string) =>
   /\b(make|build|create|write|design|code|generate|fix|test|run|give me)\b.*\b(page|calculator|converter|generator|form|dashboard|quiz|timer|stopwatch|counter|tracker|widget|animation|prototype|to-?do|tool|bot|scraper|template)\b/i.test(text) ||
   /```|\b(code|coding|program(ming)?|script|function|class|api|sdk|library|framework|package|npm|pip|javascript|typescript|python|java|rust|golang|php|ruby|swift|kotlin|sql|css|html|react|vue|svelte|angular|node(\.?js)?|django|flask|website|web ?(app|page|site)|app|game|bug|debug|compile|deploy|algorithm|regex|json|csv|excel|spreadsheet|chart|plot|graph|dataset|simulat\w+)\b/i.test(text)
 
+/** Whether they want something sent by email. */
+export const aboutEmail = (text: string) => /\be-?mails?\b|\b(gmail|outlook|inbox)\b|\b(write|reply|send|message|draft)\b.*\S@\S+\.\w|\bsend (it|this|that|them|him|her|my \w+|a (note|message|reminder)) (to|a|an|over)\b/i.test(text)
+
 export interface Needs {
   /** Must be able to use tools. */
   tools?: boolean

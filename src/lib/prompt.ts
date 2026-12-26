@@ -70,6 +70,7 @@ const GUIDES: [string, string][] = [
   ["list_files", "list_files and read_file: their Cowork files. Look before saying what's in one."],
   ["list_repo_files", "list_repo_files and read_repo_file: the connected GitHub repo. Read the code before describing or changing it."],
   ["read_attachment", "read_attachment: the rest of an attached file that was too long to include."],
+  ["draft_email", "draft_email: whenever they want something emailed, after any work it depends on is done. Write it as they would, finished and ready to go, with no placeholders; sign it with their name if you know it. Use only addresses they gave you, never one you found or guessed. Then say what happened, going by what the tool tells you: it isn't sent unless it says so."],
   ["save_file", "save_file: when they ask for something as a file, or to save it. It goes to their Cowork files. Say what you saved."],
 ]
 

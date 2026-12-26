@@ -7,13 +7,15 @@ import { notesFor } from "./memory"
 import { DEFAULT_SELECTION } from "./models"
 import { systemPrompt } from "./prompt"
 import { canUseTools, chooseModels, errorMessage, isAbort, listReady, paidModels, reply as ask, resumeChat, streamChat, windowOf } from "./providers"
+import { type EmailDraft, newDraft } from "./email"
 import { apply, type FileEdit, firstPage, projectAfter, projectForPrompt, stateOf, together } from "./project"
 import { specialistFor } from "./roster"
 import { siteSearch } from "./route"
-import { aboutCode, mustSearch, triage } from "./router"
+import { aboutCode, aboutEmail, mustSearch, triage } from "./router"
 import { hasImages, linksToRead, pageSource } from "./routing"
 import { readPage } from "./web"
 import type { Effort } from "../../netlify/shared/caller.ts"
+import { addressesIn } from "../../netlify/shared/email.ts"
 import { usedSources } from "../../netlify/shared/toolloop.ts"
 import type { Specialist } from "./specialists"
 import type { Attachment, Conversation, ModelRef, RepoTarget, Reply, Route, Settings, StreamEvents, Turn } from "./types"
@@ -374,6 +376,84 @@ async function surroundings(conv: Conversation, current: Turn) {
  * Answers a message: works out how hard it is, what to tell the model and what it may use,
  * then has it answered. `resume` is a job already running for it.
  */
+// ---- emails waiting for the user
+
+const deciding = new Map<string, (d: EmailDraft) => void>()
+const draftKey = (replyId: string, id: string) => `${replyId} ${id}`
+const plain = <T,>(v: T) => JSON.parse(JSON.stringify(v)) as T
+
+function onDraft(convId: string, replyId: string, id: string, fn: (d: EmailDraft) => void) {
+  setConversations(
+    (c) => c.id === convId,
+    produce((c) => {
+      const d = c.turns.flatMap((t) => t.replies).find((r) => r.id === replyId)?.emails?.find((e) => e.id === id)
+      if (d) fn(d)
+    }),
+  )
+}
+const draftOf = (convId: string, replyId: string, id: string) => conversations.find((c) => c.id === convId)?.turns.flatMap((t) => t.replies).find((r) => r.id === replyId)?.emails?.find((e) => e.id === id)
+
+/** Puts a draft in the reply and waits until the user has decided about it. */
+function waitForDraft(convId: string, replyId: string, callId: string, fields: Record<string, unknown>, theirs: string, signal: AbortSignal): Promise<EmailDraft> {
+  const known = draftOf(convId, replyId, callId)
+  // Decided just before the app was closed.
+  if (known && known.state !== "waiting") return Promise.resolve(plain(known))
+  if (!known) {
+    const draft = newDraft(callId, crypto.randomUUID(), fields, theirs)
+    setConversations((c) => c.id === convId, produce((c) => {
+      const r = c.turns.flatMap((t) => t.replies).find((r) => r.id === replyId)
+      if (r) (r.emails ??= []).push(draft)
+    }))
+    void save(convId)
+  }
+  return new Promise((resolve, reject) => {
+    const key = draftKey(replyId, callId)
+    const stop = () => {
+      deciding.delete(key)
+      onDraft(convId, replyId, callId, (d) => (d.state = "stopped"))
+      reject(signal.reason)
+    }
+    if (signal.aborted) return stop()
+    signal.addEventListener("abort", stop, { once: true })
+    deciding.set(key, (d) => {
+      signal.removeEventListener("abort", stop)
+      resolve(d)
+    })
+  })
+}
+
+let saving: ReturnType<typeof setTimeout> | undefined
+/** The user is changing a draft. */
+export function changeDraft(convId: string, replyId: string, id: string, fields: Partial<Pick<EmailDraft, "to" | "cc" | "subject" | "body">>) {
+  onDraft(convId, replyId, id, (d) => d.state === "waiting" && Object.assign(d, fields, { edited: true }))
+  clearTimeout(saving)
+  saving = setTimeout(() => void save(convId), 600)
+}
+
+/** The user has decided about a draft, so the reply can go on. */
+export function decideDraft(convId: string, replyId: string, id: string, outcome: Partial<EmailDraft>) {
+  onDraft(convId, replyId, id, (d) => d.state === "waiting" && Object.assign(d, outcome, { at: Date.now() }))
+  void save(convId)
+  const key = draftKey(replyId, id)
+  const d = draftOf(convId, replyId, id)
+  if (d) deciding.get(key)?.(plain(d))
+  deciding.delete(key)
+}
+
+/** Sends a draft the user approved. Only ever called by the button that says so. */
+export async function sendDraft(convId: string, replyId: string, id: string) {
+  const d = draftOf(convId, replyId, id)
+  if (!d || d.state !== "waiting") return
+  const res = await fetch("/.netlify/functions/send-email", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(settings.sitePass ? { "x-site-pass": settings.sitePass } : {}) },
+    body: JSON.stringify({ id: d.sendId, to: addressesIn(d.to), cc: addressesIn(d.cc), subject: d.subject, body: d.body }),
+  }).catch(() => undefined)
+  const body = (await res?.json().catch(() => undefined)) as { sent?: boolean; error?: { message?: string } } | undefined
+  if (!res?.ok || !body?.sent) throw new Error(body?.error?.message ?? "It couldn't be sent: the site didn't answer. Check the connection and your Sent folder, then try again.")
+  decideDraft(convId, replyId, id, { state: "sent" })
+}
+
 async function respond(convId: string, turnId: string, replyId: string, signal: AbortSignal, update: (fn: (r: Reply) => void) => void, resume?: { job: string; clear(): void }) {
   const snapshot = JSON.parse(JSON.stringify(conversations.find((c) => c.id === convId))) as Conversation
   const index = snapshot.turns.findIndex((t) => t.id === turnId)
@@ -418,7 +498,7 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
   const coding = aboutCode(current.text) || current.tool === "code" || !!snapshot.repo
   const tools = saved.route?.tools ??
     (canUseTools(model)
-      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding, running: coding || current.attachments.some((a) => !isImage(a)) || level === "deep", project: hasProject, comparing })
+      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding, running: coding || current.attachments.some((a) => !isImage(a)) || level === "deep", project: hasProject, mailing: aboutEmail([current, ...history.slice(-2)].map((t) => t.text).join("\n")), comparing })
       : [])
   // What it remembers about today's world may be wrong, unless the user gave it the page or file to go by.
   const first = saved.route ? saved.route.first : tools.includes("web_search") && !current.attachments.length && mustSearch(current.text) ? "web_search" : undefined
@@ -464,6 +544,7 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
     },
     context: {
       project: { files: () => apply(project, mine()?.files ?? []), change: (edits) => update((r) => (r.files = together(r.files ?? [], JSON.parse(JSON.stringify(edits)) as FileEdit[]))) },
+      askAbout: (fields, callId) => waitForDraft(convId, replyId, callId, fields, [snapshot.system, ...snapshot.turns.slice(0, index + 1).map((t) => t.text), ...around.notes].join("\n"), signal),
       conversationId: convId, chats: conversations, attachments: current.attachments, files: snapshot.turns.slice(0, index + 1).flatMap((t) => t.attachments), repo: snapshot.repo, githubToken: settings.githubToken, siteSearch: siteSearch(), sitePass: settings.sitePass, signal },
     progress: saved.progress,
     answer: () => mine()?.text ?? "",

@@ -10,6 +10,9 @@ export const [sitePasscode, setSitePasscode] = createSignal(false)
 /** Whether the site can search the whole web (SEARCH_API_KEY), and not only free public sources. */
 export const [siteSearch, setSiteSearch] = createSignal(false)
 
+/** Whether this device can send email through the site (EMAIL_API_KEY, and the owner's pass), who it's from, and what's still to be set. */
+export const [siteEmail, setSiteEmail] = createSignal<{ ready: boolean; from?: string; needs?: string }>({ ready: false })
+
 /** How OpenRouter takes the key saved on this device: checked when the app opens and when it's changed. */
 export const [ownKeyState, setOwnKeyState] = createSignal<"unchecked" | "checking" | "works" | "refused">("unchecked")
 /** The key saved here doesn't work, so the site's is used as if there were none (providers.ts). */

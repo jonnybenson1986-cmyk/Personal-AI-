@@ -4474,3 +4474,84 @@ button.specialist-tag:hover {
   padding: 10px 14px;
   border-top: 1px solid var(--border);
 }
+
+/* An email to check */
+
+.email-card {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.email-card .run-ok svg {
+  width: 13px;
+  vertical-align: -2px;
+}
+
+.email-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 14px 12px;
+}
+
+.email-fields label > span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.email-fields .text-input {
+  width: 100%;
+}
+
+.email-fields textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.email-cc {
+  align-self: flex-start;
+  font-size: 13px;
+}
+
+.email-warning,
+.email-card .notice {
+  margin: 0 14px 10px;
+}
+
+.email-ask {
+  display: flex;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+
+.email-ask .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.email-note {
+  margin: 0;
+  padding: 0 14px 12px;
+}
+
+.email-done {
+  padding: 0 14px 12px;
+  overflow-wrap: anywhere;
+}
+
+.email-done summary {
+  cursor: pointer;
+  margin-top: 6px;
+}
+
+.email-card a.button {
+  text-decoration: none;
+}
+
+.email-card a.button.ghost {
+  color: inherit;
+}
