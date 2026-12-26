@@ -5,12 +5,13 @@ import { createStore, produce, reconcile, unwrap } from "solid-js/store"
 import { get, set } from "idb-keyval"
 import { ModelError, newSteps, runTeam, type TeamDeps, type TeamStep } from "../../netlify/shared/orchestrate.ts"
 import { fitText, MAX_FILES, MAX_FILES_CHARS, type StepKind, type Team, type TeamFile, teamSteps } from "../../netlify/shared/team.ts"
-import type { AgentIndex, AgentInfo } from "./agents"
+import type { AgentInfo } from "./agents"
 import { pickContext } from "./cowork"
 import { DETACH, followJob, startJob } from "./jobs"
 import { addNote, memoryBlock, mergeNotes, type Note } from "./memory"
 import { chooseModels, errorMessage, isAbort, listReady, serverTarget, streamChat, windowOf, withKey } from "./providers"
 import { triage } from "./router"
+import { loadBrief } from "./roster"
 import { settings, uid } from "./store"
 
 export interface TaskStep {
@@ -93,32 +94,6 @@ function edit(id: string, fn: (t: AgentTask) => void) {
 }
 
 const controllers = new Map<string, AbortController>()
-
-// The roster and briefs are static files made by scripts/import-agents.ts.
-let index: Promise<AgentIndex> | undefined
-export function loadIndex() {
-  index ??= fetch("/agents/index.json").then((r) => {
-    if (!r.ok) throw new Error("Couldn't load the agents.")
-    return r.json() as Promise<AgentIndex>
-  })
-  index.catch(() => (index = undefined))
-  return index
-}
-
-const briefs = new Map<string, Promise<string>>()
-export function loadBrief(slug: string) {
-  if (!briefs.has(slug))
-    briefs.set(
-      slug,
-      fetch(`/agents/${encodeURIComponent(slug)}.md`).then((r) => {
-        if (!r.ok) throw new Error("Couldn't load that agent's brief.")
-        return r.text()
-      }),
-    )
-  const p = briefs.get(slug)!
-  p.catch(() => briefs.delete(slug))
-  return p
-}
 
 async function readUrl(url: string) {
   const res = await fetch(`/api/read?url=${encodeURIComponent(url)}`)

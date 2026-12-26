@@ -7,10 +7,12 @@ import { notesFor } from "./memory"
 import { DEFAULT_SELECTION } from "./models"
 import { systemPrompt } from "./prompt"
 import { canUseTools, chooseModels, errorMessage, isAbort, listReady, paidModels, reply as ask, resumeChat, streamChat, windowOf } from "./providers"
+import { specialistFor } from "./roster"
 import { triage } from "./router"
 import { hasImages, linksToRead, pageSource } from "./routing"
 import { readPage } from "./web"
 import type { Effort } from "../../netlify/shared/caller.ts"
+import type { Specialist } from "./specialists"
 import type { Attachment, Conversation, ModelRef, RepoTarget, Reply, Route, Settings, StreamEvents, Turn } from "./types"
 
 const SETTINGS_KEY = "personal-ai:settings"
@@ -164,7 +166,7 @@ function titleFrom(text: string, attachments: Attachment[]) {
 }
 
 /** Sends a message: starts a chat if needed, then streams one reply per selected model. */
-export function send(text: string, attachments: Attachment[], tool?: string, repo?: RepoTarget, cowork?: boolean) {
+export function send(text: string, attachments: Attachment[], tool?: string, repo?: RepoTarget, cowork?: boolean, specialist?: Specialist) {
   let id = activeId()
   if (!id) {
     const now = Date.now()
@@ -193,6 +195,7 @@ export function send(text: string, attachments: Attachment[], tool?: string, rep
     c.models = settings.models.map((m) => ({ ...m }))
     if (target) c.repo = { ...target }
     if (cowork) c.cowork = true
+    if (specialist) c.specialist = specialist
     c.turns.push(turn)
   })
   answer(id, turn.id)
@@ -210,6 +213,13 @@ export function markPushed(convId: string, replyId: string, pushed: NonNullable<
 export function setCoworkAccess(convId: string, on: boolean) {
   mutate(convId, (c) => {
     c.cowork = on || undefined
+  })
+}
+
+/** Sets who answers in this chat: somebody in particular, nobody, or whoever suits each question. */
+export function setSpecialist(convId: string, who: Specialist | undefined) {
+  mutate(convId, (c) => {
+    c.specialist = who
   })
 }
 
@@ -385,7 +395,15 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
     }
   }
 
-  const around = await surroundings(snapshot, current)
+  // Whoever suits the question best takes it on, unless the chat is with an agent already.
+  const chosen = saved.specialist ?? snapshot.specialist
+  const [around, expert] = await Promise.all([
+    surroundings(snapshot, current),
+    snapshot.persona || judged.smallTalk || (level === "quick" && !chosen)
+      ? undefined
+      : specialistFor(current.text, "chat", { auto: settings.specialists !== false, chosen: chosen?.slug, current: pickReply(history.at(-1) ?? current, model)?.specialist?.slug }),
+  ])
+  if (expert && !saved.specialist) update((r) => (r.specialist = expert.who))
   const tools = saved.route?.tools ??
     (canUseTools(model)
       ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, comparing })
@@ -400,6 +418,7 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
     tools,
     search,
     persona: snapshot.persona,
+    specialist: expert?.rules,
     instructions: snapshot.system,
     notes: around.notes,
     repo: snapshot.repo && `${snapshot.repo.owner}/${snapshot.repo.repo}`,

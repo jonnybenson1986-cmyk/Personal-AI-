@@ -23,6 +23,7 @@ import { loadListeners, loadVoices, speak, transcribe } from "../../lib/media-ai
 import { reason } from "../../lib/openrouter"
 import { paidModels } from "../../lib/providers"
 import { settings } from "../../lib/store"
+import { Enhance } from "../Enhance"
 import { Choice, MediaModel, useMediaModel } from "./controls"
 import { IconMenu, IconMic, IconPause, IconPlay, IconRedo, IconScissors, IconUndo } from "../icons"
 
@@ -492,6 +493,8 @@ export default function AudioEditor(props: { onMenu: () => void }) {
                 </button>
               </Show>
               <span class="small-text muted">{speaker()?.free ? "Free" : "Paid"}</span>
+              <span class="spacer" />
+              <Enhance kind="speech" text={ttsText()} onText={setTtsText} onError={setError} />
             </div>
             <MediaModel label="Voice model" use="voice" models={speakers()} />
             <Show when={speaker()?.voices.length}>

@@ -227,6 +227,12 @@ export function SettingsDialog(props: { onClose: () => void }) {
         />
       </label>
       <OnOff
+        label="Specialists"
+        hint="Brings in the best-suited of the agents for each thing you ask, in Chat, Code, Design, Cowork and the Improve buttons. Their name shows beside the work. Costs no extra AI requests."
+        value={settings.specialists !== false}
+        onChange={(specialists) => updateSettings({ specialists })}
+      />
+      <OnOff
         label="Look things up"
         hint="In Chat, the AI can open web pages, check Wikipedia, exchange rates and the weather, do exact sums, read the connected repo, and save files to Cowork. You see each step it takes."
         value={settings.lookups !== false}

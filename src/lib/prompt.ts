@@ -16,6 +16,8 @@ export interface PromptContext {
   search?: boolean
   /** An agent's brief, when chatting with one from the Agents screen. */
   persona?: string
+  /** A specialist's part of the instructions, when one is taking this message on (specialists.ts). */
+  specialist?: string
   /** The user's own instructions, from Settings. */
   instructions?: string
   /** Notes the user or the assistant kept, newest first. */
@@ -96,5 +98,5 @@ export function systemPrompt(c: PromptContext): string {
   const theirs = c.instructions?.trim() ? `# Their instructions\nThey asked for this in every chat. It takes priority over the style rules above, though not over being truthful.\n${block("instructions", c.instructions)}` : ""
   if (c.smallTalk) return [role, "Reply briefly and naturally. If they've given you text to work on, do what they ask with it and add nothing else.", theirs, `# Right now\n${now.join("\n\n")}`].filter(Boolean).join("\n\n")
   const deep = c.level === "deep" ? "\n- This one needs care. Plan it first, consider at least one other way it could go, and test your conclusion against the details before you commit to it." : ""
-  return [role, RULES + deep, toolRules(c.tools, c.search), FORMAT, EDGES, theirs, `# Right now\n${now.join("\n\n")}`].filter(Boolean).join("\n\n")
+  return [role, RULES + deep, toolRules(c.tools, c.search), FORMAT, EDGES, c.specialist, theirs, `# Right now\n${now.join("\n\n")}`].filter(Boolean).join("\n\n")
 }

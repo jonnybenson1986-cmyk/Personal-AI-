@@ -1,9 +1,11 @@
-import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, on, Show } from "solid-js"
 import { MAX_MEMBERS } from "../../../netlify/shared/team.ts"
-import { agency, type AgentTask, assign, canCarryOn, carryOn, loadBrief, loadIndex, markSeen, removeTask, reportOf, stopTask, type TaskStep } from "../../lib/agency"
+import { agency, type AgentTask, assign, canCarryOn, carryOn, markSeen, removeTask, reportOf, stopTask, type TaskStep } from "../../lib/agency"
 import { type AgentInfo, searchAgents, TEAMS, toolNotes } from "../../lib/agents"
 import { download } from "../../lib/canvas"
 import { parseFileChanges } from "../../lib/changes"
+import { loadBrief, loadIndex } from "../../lib/roster"
+import { pickTeam } from "../../lib/specialists"
 import { chatWith, settings, updateSettings } from "../../lib/store"
 import { setView } from "../../lib/view"
 import { Modal } from "../Dialogs"
@@ -24,6 +26,13 @@ export default function AgentsView(props: { onMenu: () => void }) {
   const [shown, setShown] = createSignal(PAGE)
   const [open, setOpen] = createSignal<AgentInfo>()
   const [team, setTeam] = createSignal<AgentInfo[]>([])
+  const [job, setJob] = createSignal("")
+  const [nobody, setNobody] = createSignal(false)
+  const pick = () => {
+    const picked = index() && job().trim() ? pickTeam(index()!.agents, job(), 4) : []
+    setNobody(!picked.length)
+    if (picked.length) setTeam(picked)
+  }
   const results = createMemo(() => (index() ? searchAgents(index()!.agents, query(), division(), index()!.divisions) : []))
   const inTeam = (a: AgentInfo) => team().some((t) => t.slug === a.slug)
   const toggle = (a: AgentInfo) => setTeam((t) => (inTeam(a) ? t.filter((x) => x.slug !== a.slug) : t.length < MAX_MEMBERS ? [...t, a] : t))
@@ -61,8 +70,29 @@ export default function AgentsView(props: { onMenu: () => void }) {
               The Agency
             </a>{" "}
             (MIT). Pick one, or a team of up to {MAX_MEMBERS} who work in order, and give them a task. They plan it, do it, check it and report back, and keep going on the
-            server when you close the app.
+            server when you close the app. In Chat, Code, Design and the other areas, the best-suited one is brought in for you.
           </p>
+          <form
+            class="pick-team"
+            onSubmit={(e) => {
+              e.preventDefault()
+              pick()
+            }}
+          >
+            <input
+              class="text-input"
+              placeholder="Describe a job and I'll pick the team, e.g. launch a website for my café"
+              aria-label="Describe a job"
+              value={job()}
+              onInput={(e) => (setJob(e.currentTarget.value), setNobody(false))}
+            />
+            <button class="button primary" type="submit" disabled={!job().trim() || !index()}>
+              Pick for me
+            </button>
+          </form>
+          <Show when={nobody()}>
+            <p class="small-text muted">Nobody stands out for that. Say a little more about the job, or choose below.</p>
+          </Show>
           <Show when={index.error}>
             <p class="notice error small-text">Couldn't load the agents. Check your connection and reopen this screen.</p>
           </Show>
@@ -135,9 +165,11 @@ export default function AgentsView(props: { onMenu: () => void }) {
       <Show when={tab() === "agency" && team().length > 0}>
         <AssignTray
           team={team()}
+          job={job()}
           onRemove={(a) => setTeam((t) => t.filter((x) => x.slug !== a.slug))}
           onAssigned={() => {
             setTeam([])
+            setJob("")
             setTab("tasks")
           }}
         />
@@ -195,8 +227,10 @@ function AgentSheet(props: { agent: AgentInfo; division?: string; inTeam: boolea
   )
 }
 
-function AssignTray(props: { team: AgentInfo[]; onRemove: (a: AgentInfo) => void; onAssigned: () => void }) {
-  const [task, setTask] = createSignal("")
+function AssignTray(props: { team: AgentInfo[]; job: string; onRemove: (a: AgentInfo) => void; onAssigned: () => void }) {
+  const [task, setTask] = createSignal(props.job)
+  // A job described after somebody was already picked fills an empty box, never one that's been typed in.
+  createEffect(on(() => props.team, () => !task().trim() && setTask(props.job), { defer: true }))
   const [cowork, setCowork] = createSignal(false)
   const [error, setError] = createSignal<string>()
   const go = () => {

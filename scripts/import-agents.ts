@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { type AgentIndex, type AgentInfo, agentInfo, type Division } from "../src/lib/agents.ts"
+import { addKeywords } from "./agent-keywords.ts"
 
 const source = process.argv[2]
 if (!source) throw new Error("Usage: node --experimental-strip-types scripts/import-agents.ts <path to agency-agents clone>")
@@ -47,6 +48,7 @@ const index: AgentIndex = {
   agents,
 }
 writeFileSync(join(out, "index.json"), JSON.stringify(index))
+addKeywords(out)
 writeFileSync(
   join(out, "LICENSE.md"),
   `The agents in this folder come from The Agency (https://github.com/msitarzewski/agency-agents),\ncommit ${commit}, under the MIT License:\n\n${readFileSync(join(source, "LICENSE"), "utf8")}`,

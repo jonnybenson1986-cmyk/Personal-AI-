@@ -27,6 +27,7 @@ import {
   zipAll,
 } from "../../lib/coworkspace"
 import { Markdown } from "../Markdown"
+import { SpecialistTag } from "../Specialist"
 import { ModelPicker } from "../ModelPicker"
 import { IconDownload, IconFile, IconFolder, IconMenu, IconPeople, IconPlus, IconSend, IconStop, IconTrash } from "../icons"
 
@@ -368,6 +369,7 @@ function AIPanel(props: { onOpen: (path: string) => void }) {
             return (
               <div class="code-turn">
                 <div class="bubble">{t.text}</div>
+                <SpecialistTag who={t.specialist} />
                 <Markdown text={t.reply || (t.status === "streaming" ? "…" : "")} />
                 <Show when={t.error}>
                   <div class={t.status === "error" ? "notice error" : "notice"}>{t.error}</div>

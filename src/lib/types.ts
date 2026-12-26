@@ -1,3 +1,5 @@
+import type { Specialist } from "./specialists"
+
 export interface ModelRef {
   id: string
 }
@@ -52,6 +54,8 @@ export interface Reply {
   /** How it's being answered, kept while it runs so it can carry on after the app closes. */
   route?: Route
   progress?: ReplyProgress
+  /** The Agency's specialist who took it on, if one did. */
+  specialist?: Specialist
   /** What the assistant did on the way: "Read example.com", "Calculated". */
   activity?: string[]
   /** Pages the answer drew on. */
@@ -113,6 +117,8 @@ export interface Conversation {
   system: string
   /** An agent's brief, for a chat with one from the Agents screen. */
   persona?: string
+  /** Who the user chose to answer in this chat: a slug, or "nobody". Picked for each question when unset. */
+  specialist?: Specialist
   /** The assistant may open the user's Cowork files in this chat. */
   cowork?: boolean
   /** One model for a normal chat, two for side-by-side compare. */
@@ -147,6 +153,8 @@ export interface Settings {
   lookups?: boolean
   /** Let the assistant keep and use notes about the user (default on). */
   memory?: boolean
+  /** Bring in the best-suited of The Agency's specialists for each request, in every area (default on). */
+  specialists?: boolean
   /** Let the assistant search the web, which OpenRouter bills for (default off). */
   search?: boolean
   /** Agents plan before they start and check the result (default on). */

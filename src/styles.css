@@ -4188,3 +4188,80 @@ video.media-full {
     display: none;
   }
 }
+
+/* Specialists: who took it on, and choosing somebody */
+
+.specialist-tag {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+button.specialist-tag:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.reply-model {
+  flex-wrap: wrap;
+}
+
+.specialist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.specialist-list.scroll {
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.specialist-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.specialist-row:hover,
+.specialist-row.on {
+  background: var(--hover);
+}
+
+.specialist-row strong,
+.specialist-row small {
+  display: block;
+}
+
+.specialist-row small {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.pick-team {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pick-team .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick-team .button {
+  flex-shrink: 0;
+}

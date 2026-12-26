@@ -2,10 +2,13 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { catalog } from "../lib/catalog"
 import { isImage } from "../lib/history"
 import { modelLabel } from "../lib/models"
-import { editAndResend, isStreaming, regenerate } from "../lib/store"
+import { NOBODY } from "../lib/roster"
+import type { Specialist } from "../lib/specialists"
+import { conversations, editAndResend, isStreaming, regenerate, setSpecialist } from "../lib/store"
 import { findTool } from "../lib/tools"
 import { Markdown } from "./Markdown"
 import { PushCard } from "./PushCard"
+import { SpecialistDialog, SpecialistTag } from "./Specialist"
 import type { Conversation, Reply, Turn } from "../lib/types"
 import { IconCheck, IconCopy, IconEdit, IconFile, IconRefresh } from "./icons"
 
@@ -32,6 +35,9 @@ function CopyButton(props: { text: () => string; label?: string }) {
 function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare: boolean; turn: Turn }) {
   const r = () => props.reply
   const [showThinking, setShowThinking] = createSignal(false)
+  const [choosing, setChoosing] = createSignal(false)
+  const chosen = () => conversations.find((c) => c.id === props.convId)?.specialist?.slug
+  const choose = (choice: string | undefined, picked?: Specialist) => setSpecialist(props.convId, picked ?? (choice === NOBODY ? { slug: NOBODY, name: "Just the assistant", emoji: "💬" } : undefined))
   const thinkingActive = () => r().status === "streaming" && r().thinking !== "" && r().text === ""
   return (
     <div class="reply">
@@ -41,6 +47,10 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
         {/* "Auto" picks a model per message; say which one answered. */}
         <Show when={r().servedBy && !r().servedBy!.startsWith(r().model.id.replace(/:free$/, ""))}>
           <span class="served-by">· {modelLabel(r().servedBy!, catalog())}</span>
+        </Show>
+        <SpecialistTag who={r().specialist} onClick={() => setChoosing(true)} />
+        <Show when={choosing()}>
+          <SpecialistDialog chosen={chosen()} onPick={choose} onClose={() => setChoosing(false)} />
         </Show>
       </div>
       <Show when={r().thinking}>

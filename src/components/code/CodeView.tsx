@@ -25,6 +25,7 @@ import type { Problem } from "../../lib/verify"
 import { DiffView } from "../DiffView"
 import { IconBot, IconFile, IconFolder, IconGitHub, IconMenu, IconPlus, IconSend, IconStop, IconX } from "../icons"
 import { Markdown } from "../Markdown"
+import { SpecialistTag } from "../Specialist"
 import { ModelPicker } from "../ModelPicker"
 import { Editor } from "./Editor"
 import { TurnReview } from "./TurnReview"
@@ -299,6 +300,7 @@ function AiPane(props: { onShowFile: () => void }) {
           {(t) => (
             <div class="code-turn">
               <div class="bubble">{t.text}</div>
+              <SpecialistTag who={t.specialist} />
               <Show when={t.read?.length}>
                 <details class="small-text muted ai-read">
                   <summary>

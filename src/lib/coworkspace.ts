@@ -8,6 +8,8 @@ import { readFile as readAttachment } from "./files"
 import type { ChatMessage } from "./history"
 import { errorMessage, isAbort, resumeChat, streamChat } from "./providers"
 import { triage } from "./router"
+import { specialistFor, withExpert } from "./roster"
+import type { Specialist } from "./specialists"
 import { settings } from "./store"
 import type { StreamEvents, StreamResult } from "./types"
 
@@ -31,6 +33,8 @@ export interface CoworkFile {
 export interface CoworkTurn {
   id: string
   text: string
+  /** The Agency's specialist who took it on. */
+  specialist?: Specialist
   reply: string
   status: "streaming" | "done" | "error" | "stopped"
   error?: string
@@ -347,12 +351,15 @@ export async function askAI(request: string) {
       { role: "user", content: t.text },
       { role: "assistant", content: t.reply },
     ])
+  const current = cw.chat.findLast((t) => t.specialist)?.specialist?.slug
   update((s) => {
     s.chat.push({ id, text: request, reply: "", status: "streaming" })
   })
+  const expert = await specialistFor(request, "cowork", { auto: settings.specialists !== false, current })
+  if (expert) edit(id, (t) => (t.specialist = expert.who))
   await follow(id, (events, signal) =>
     streamChat({
-      messages: [{ role: "system", content: coworkSystem(settings.system) }, ...history, user],
+      messages: [{ role: "system", content: withExpert(coworkSystem(settings.system), expert) }, ...history, user],
       model: settings.models[0],
       // Judged by what was asked, not by the files that go with it.
       level: triage({ text: request, fileChars: context.reduce((n, f) => n + f.text.length, 0) }).level === "deep" ? "deep" : "normal",

@@ -13,6 +13,8 @@ export interface AgentInfo {
   vibe?: string
   /** Tools the agent expects in coding assistants (WebSearch, Read…), as its file lists them. */
   tools?: string[]
+  /** What its brief is about, most characteristic first (scripts/agent-keywords.ts). */
+  keywords?: string[]
 }
 
 export interface Division {

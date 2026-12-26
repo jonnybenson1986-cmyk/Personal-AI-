@@ -9,7 +9,9 @@ import { type FileChange, parseFileChanges } from "./changes"
 import { filesNeeded, NEED_RULE, rankFiles, relatedFiles } from "./codecontext"
 import { type ChatMessage, inputBudget } from "./history"
 import { errorMessage, isAbort, resumeChat, streamChat, windowOf } from "./providers"
+import { loadBrief, specialistFor } from "./roster"
 import { triage } from "./router"
+import { specialistRules } from "./specialists"
 import { settings } from "./store"
 import { EDIT_FORMAT } from "./tools"
 import type { StreamEvents, StreamResult } from "./types"
@@ -106,7 +108,8 @@ async function messagesFor(turn: CodeTurn): Promise<ChatMessage[]> {
       { role: "user", content: t.text },
       { role: "assistant", content: t.reply },
     ])
-  const messages: ChatMessage[] = [{ role: "system", content: system() }, ...history, { role: "user", content: `${context}\n\n${turn.text}` }]
+  const rules = turn.specialist && (await loadBrief(turn.specialist.slug).then((brief) => specialistRules(turn.specialist!, brief), () => ""))
+  const messages: ChatMessage[] = [{ role: "system", content: [system(), rules].filter(Boolean).join("\n\n") }, ...history, { role: "user", content: `${context}\n\n${turn.text}` }]
   for (const r of turn.rounds ?? []) {
     const extra = r.files?.length ? await load(r.files, room()) : []
     messages.push({ role: "assistant", content: r.reply }, { role: "user", content: [r.ask, ...extra.map(fileBlock)].join("\n\n") })
@@ -120,6 +123,9 @@ export async function askAI(request: string) {
   update((s) => {
     s.chat.push({ id, text: request, reply: "", status: "streaming" })
   })
+  const current = ws.chat.findLast((t) => t.id !== id && t.specialist)?.specialist?.slug
+  const expert = await specialistFor(request, "code", { auto: settings.specialists !== false, current })
+  if (expert) edit(id, (t) => (t.specialist = expert.who))
   await drive(id)
 }
 

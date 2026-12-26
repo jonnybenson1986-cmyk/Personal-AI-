@@ -4,12 +4,15 @@ import { ACCEPT, readFile } from "../lib/files"
 import { isImage } from "../lib/history"
 import { cw, restoreCowork } from "../lib/coworkspace"
 import { paidModels } from "../lib/providers"
-import { activeConversation, activeId, disconnectRepo, isStreaming, send, setCoworkAccess, settings, stop, updateSettings } from "../lib/store"
+import { NOBODY } from "../lib/roster"
+import type { Specialist } from "../lib/specialists"
+import { activeConversation, activeId, chatPersona, disconnectRepo, isStreaming, send, setCoworkAccess, setSpecialist, settings, stop, updateSettings } from "../lib/store"
 import { AI_TOOLS, findTool } from "../lib/tools"
 import type { Attachment, RepoTarget, Settings } from "../lib/types"
 import { GitHubDialog, WebPageDialog } from "./AddDialogs"
 import { Enhance } from "./Enhance"
-import { IconBulb, IconCamera, IconCheck, IconFile, IconFolder, IconGitHub, IconGlobe, IconImage, IconLink, IconPlus, IconSend, IconSparkle, IconStop, IconX } from "./icons"
+import { SpecialistDialog } from "./Specialist"
+import { IconBot, IconBulb, IconCamera, IconCheck, IconFile, IconFolder, IconGitHub, IconGlobe, IconImage, IconLink, IconPlus, IconSend, IconSparkle, IconStop, IconX } from "./icons"
 
 const THINKING: { value: NonNullable<Settings["thinking"]>; label: string; hint: string }[] = [
   { value: "auto", label: "Auto", hint: "Quick for easy messages, deeper for hard ones" },
@@ -36,6 +39,16 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
     const id = activeId()
     if (id) setCoworkAccess(id, !cowork())
     setPendingCowork(id ? false : !pendingCowork())
+  }
+  // And for who answers: somebody chosen here, instead of whoever suits each question.
+  const [pendingWho, setPendingWho] = createSignal<Specialist>()
+  const [choosing, setChoosing] = createSignal(false)
+  const who = () => pendingWho() ?? activeConversation()?.specialist
+  const chooseWho = (choice: string | undefined, picked?: Specialist) => {
+    const next = picked ?? (choice === NOBODY ? { slug: NOBODY, name: "Just the assistant", emoji: "💬" } : undefined)
+    const id = activeId()
+    if (id) setSpecialist(id, next)
+    setPendingWho(id ? undefined : next)
   }
   let input!: HTMLTextAreaElement
   let picker!: HTMLInputElement
@@ -94,12 +107,13 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
 
   function submit() {
     if (!canSend()) return
-    send(text().trim(), files(), tool(), pendingRepo(), pendingCowork())
+    send(text().trim(), files(), tool(), pendingRepo(), pendingCowork(), pendingWho())
     setText("")
     setFiles([])
     setTool(undefined)
     setPendingRepo(undefined)
     setPendingCowork(false)
+    setPendingWho(undefined)
     setError(undefined)
     queueMicrotask(resize)
   }
@@ -223,6 +237,16 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
                   </Show>
                 </button>
               </Show>
+              <Show when={!activeConversation()?.persona && !chatPersona()}>
+                <div class="menu-label">Who answers</div>
+                <button type="button" role="menuitem" class={who() ? "on" : ""} onClick={pick(() => setChoosing(true))}>
+                  <IconBot />
+                  <span>
+                    Specialist
+                    <small>{who()?.name ?? (settings.specialists === false ? "Off in Settings: choose one for this chat" : "The best of the agents, picked for each question")}</small>
+                  </span>
+                </button>
+              </Show>
               <div class="menu-label">AI tools</div>
               {/* Thinking longer has its own control beside this menu. */}
               <For each={AI_TOOLS.filter((t) => t.id !== "think")}>
@@ -275,6 +299,16 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
             </button>
           )}
         </Show>
+        <Show when={who()}>
+          {(w) => (
+            <button type="button" class="chip on repo-chip" title="Go back to picking somebody for each question" onClick={() => chooseWho(undefined)}>
+              <span>
+                {w().emoji ?? "🤖"} {w().name}
+              </span>
+              <IconX />
+            </button>
+          )}
+        </Show>
         <Show when={cowork()}>
           <button type="button" class="chip on repo-chip" title="Stop the AI opening your Cowork files in this chat" onClick={toggleCowork}>
             <IconFolder />
@@ -315,6 +349,9 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
           </button>
         </Show>
       </div>
+      <Show when={choosing()}>
+        <SpecialistDialog chosen={who()?.slug} onPick={chooseWho} onClose={() => setChoosing(false)} />
+      </Show>
       {/* Portaled out of this form: the dialogs have forms of their own. */}
       <Show when={dialog()}>
         <Portal>

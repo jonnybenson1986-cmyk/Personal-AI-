@@ -5,15 +5,20 @@ import { download } from "../../lib/canvas"
 import { designDocument, designRequest, designSummary, designSystem, extractDesign, findKind, KINDS } from "../../lib/design"
 import { DETACH } from "../../lib/jobs"
 import { errorMessage, isAbort, type JobHooks, resumeChat, streamChat } from "../../lib/providers"
+import { specialistFor, withExpert } from "../../lib/roster"
+import type { Specialist } from "../../lib/specialists"
 import { settings } from "../../lib/store"
 import { IconMenu, IconPalette, IconSend, IconStop, IconTrash } from "../icons"
 import { Enhance } from "../Enhance"
 import { ModelPicker } from "../ModelPicker"
+import { SpecialistTag } from "../Specialist"
 
 interface Version {
   prompt: string
   code: string
   summary?: string
+  /** The Agency's specialist who made it. */
+  by?: Specialist
   at: number
 }
 
@@ -24,7 +29,7 @@ interface Design {
   versions: Version[]
   current: number
   /** A version being made on the server, picked up again if the app was closed meanwhile. */
-  pending?: { job: string; prompt: string }
+  pending?: { job: string; prompt: string; by?: Specialist }
 }
 
 interface State {
@@ -86,7 +91,7 @@ export default function DesignView(props: { onMenu: () => void }) {
     if (waiting) {
       const { job, prompt } = waiting.pending!
       setState("active", waiting.id)
-      void run(waiting.id, findKind(waiting.kind), prompt, (events, signal) => resumeChat(job, settings, events, signal, () => {}))
+      void run(waiting.id, findKind(waiting.kind), prompt, waiting.pending?.by, (events, signal) => resumeChat(job, settings, events, signal, () => {}))
     }
   })
   // Leaving the Design screen stops watching; a reply on the server still finishes.
@@ -156,10 +161,12 @@ export default function DesignView(props: { onMenu: () => void }) {
       setState("active", d.id)
     }
     const current = version()?.code
-    await run(d.id, k, instruction, (events, signal, job) =>
+    setStreaming("")
+    const expert = await specialistFor(`${k.label}: ${instruction}`, "design", { auto: settings.specialists !== false, current: version()?.by?.slug })
+    await run(d.id, k, instruction, expert?.who, (events, signal, job) =>
       streamChat({
         messages: [
-          { role: "system", content: designSystem(k) },
+          { role: "system", content: withExpert(designSystem(k), expert) },
           { role: "user", content: designRequest(k, instruction, current) },
         ],
         model: settings.models[0],
@@ -177,12 +184,13 @@ export default function DesignView(props: { onMenu: () => void }) {
     id: string,
     k: ReturnType<typeof findKind>,
     instruction: string,
+    by: Specialist | undefined,
     start: (events: { text(d: string): void; thinking(d: string): void; servedBy(m: string): void }, signal: AbortSignal, job: JobHooks) => Promise<unknown>,
   ) {
     setStreaming("")
     controller = new AbortController()
     const signal = controller.signal
-    const job: JobHooks = { started: (jobId) => setState("designs", (x) => x.id === id, "pending", { job: jobId, prompt: instruction }) }
+    const job: JobHooks = { started: (jobId) => setState("designs", (x) => x.id === id, "pending", { job: jobId, prompt: instruction, by }) }
     try {
       let reply = ""
       await start({ text: (t) => setStreaming((reply += t)), thinking: () => {}, servedBy: () => {} }, signal, job)
@@ -194,7 +202,7 @@ export default function DesignView(props: { onMenu: () => void }) {
         (x) => x.id === id,
         produce((x) => {
           x.versions = x.versions.slice(0, x.current + 1)
-          x.versions.push({ prompt: instruction, code: result, summary: designSummary(reply), at: Date.now() })
+          x.versions.push({ prompt: instruction, code: result, summary: designSummary(reply), by, at: Date.now() })
           x.current = x.versions.length - 1
         }),
       )
@@ -359,6 +367,7 @@ export default function DesignView(props: { onMenu: () => void }) {
                   <span class="version-no">v{i() + 1}</span>
                   <span class="version-text">
                     {v.prompt}
+                    <SpecialistTag who={v.by} />
                     <Show when={v.summary}>
                       <small>{v.summary}</small>
                     </Show>

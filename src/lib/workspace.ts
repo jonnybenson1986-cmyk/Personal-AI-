@@ -5,6 +5,7 @@
 import { createStore, produce, reconcile } from "solid-js/store"
 import { get, set } from "idb-keyval"
 import { branchHead, commitTree, createCommit, currentFile, defaultBranch, type FileEdit, moveBranch, openPullRequest, treeFiles } from "./github.ts"
+import type { Specialist } from "./specialists.ts"
 import type { RepoTarget } from "./types.ts"
 import type { Problem } from "./verify.ts"
 
@@ -18,6 +19,8 @@ export interface LocalCommit {
 export interface CodeTurn {
   id: string
   text: string
+  /** The Agency's specialist who took it on. */
+  specialist?: Specialist
   reply: string
   status: "streaming" | "done" | "error" | "stopped"
   error?: string
