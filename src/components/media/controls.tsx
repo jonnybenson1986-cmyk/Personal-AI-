@@ -110,11 +110,14 @@ export function PictureSlot(props: { label: string; value: Blob | undefined; onC
 }
 
 /** Shown when a feature needs paid models and this device doesn't have them. */
-export function NeedsPaid(props: { children: JSX.Element }) {
+export function NeedsPaid(props: { title?: string; children: JSX.Element }) {
   return (
-    <div class="notice needs-paid">
+    <div class="needs-paid">
+      <Show when={props.title}>
+        <h1>{props.title}</h1>
+      </Show>
       <p>{props.children}</p>
-      <p class="small-text">
+      <p>
         {sitePasscode()
           ? "Enter the site's passcode in Settings → AI to unlock them on this device, or add your own OpenRouter key there."
           : "Add your own OpenRouter key in Settings → AI (with credit at openrouter.ai), or set PAID_PASSCODE on Netlify and enter it there."}

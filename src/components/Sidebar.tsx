@@ -2,50 +2,36 @@ import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 import { canInstall, install, standalone } from "../lib/install"
 import { setView, type View, VIEWS, view } from "../lib/view"
 import { activeId, conversations, deleteConversation, isStreaming, newChat, renameConversation, setActiveId } from "../lib/store"
-import type { Conversation } from "../lib/types"
 import { unseenReports } from "../lib/agency"
-import { IconCompose, IconDownload, IconEdit, IconSettings, IconTrash, IconChat, IconCode, IconImage, IconPalette, IconPeople, IconWave, IconBot, IconVideo } from "./icons"
+import { IconChat, IconCode, IconEdit, IconFolder, IconImage, IconPalette, IconPeople, IconPlus, IconSearch, IconTrash, IconVideo, IconWave } from "./icons"
 
 const NAV_ICON: Record<View, () => JSX.Element> = {
   chat: IconChat,
   code: IconCode,
   design: IconPalette,
-  cowork: IconPeople,
-  agents: IconBot,
+  cowork: IconFolder,
+  agents: IconPeople,
   image: IconImage,
   video: IconVideo,
   audio: IconWave,
-}
-
-const DAY = 86_400_000
-
-function bucket(time: number) {
-  const start = new Date().setHours(0, 0, 0, 0)
-  if (time >= start) return "Today"
-  if (time >= start - DAY) return "Yesterday"
-  if (time >= start - 7 * DAY) return "Previous 7 days"
-  if (time >= start - 30 * DAY) return "Previous 30 days"
-  return "Older"
 }
 
 export function Sidebar(props: { open: boolean; onClose: () => void; onSettings: () => void; onInstallHelp: () => void }) {
   const [query, setQuery] = createSignal("")
   const [renaming, setRenaming] = createSignal<string>()
 
-  const groups = createMemo(() => {
+  const [searching, setSearching] = createSignal(false)
+
+  // The newest first, as they're kept.
+  const found = createMemo(() => {
     const q = query().trim().toLowerCase()
-    const list = conversations.filter(
-      (c) => !q || c.title.toLowerCase().includes(q) || c.turns.some((t) => t.text.toLowerCase().includes(q)),
-    )
-    const out: { label: string; items: Conversation[] }[] = []
-    for (const c of list) {
-      const label = bucket(c.updatedAt)
-      const group = out.find((g) => g.label === label)
-      if (group) group.items.push(c)
-      else out.push({ label, items: [c] })
-    }
-    return out
+    return conversations.filter((c) => !q || c.title.toLowerCase().includes(q) || c.turns.some((t) => t.text.toLowerCase().includes(q)))
   })
+  const toggleSearch = () => {
+    setQuery("")
+    setSearching(!searching())
+  }
+  const when = (time: number) => new Date(time).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })
 
   const open = (id: string) => {
     setActiveId(id)
@@ -57,29 +43,16 @@ export function Sidebar(props: { open: boolean; onClose: () => void; onSettings:
     <>
       <div class={`scrim ${props.open ? "show" : ""}`} onClick={props.onClose} />
       <aside class={`sidebar ${props.open ? "open" : ""}`}>
-        <div class="sidebar-top">
-          <div class="brand">
-            <img src="/favicon.svg" alt="" width="22" height="22" />
-            Jonny's AI project
-          </div>
-          <button
-            class="icon-button"
-            title="New chat"
-            aria-label="New chat"
-            onClick={() => {
-              newChat()
-              setView("chat")
-              props.onClose()
-            }}
-          >
-            <IconCompose />
-          </button>
+        <div class="brand">
+          <img src="/favicon.svg" alt="" width="27" height="27" />
+          Jonny's AI
         </div>
-        <div class="nav-switch">
+        <nav class="nav-switch" aria-label="Screens">
           <For each={VIEWS}>
             {(v) => (
               <button
-                class={view() === v.id ? "on" : ""}
+                class={`${view() === v.id ? "on" : ""} ${v.first ? "first" : ""}`}
+                aria-current={view() === v.id ? "page" : undefined}
                 onClick={() => {
                   setView(v.id)
                   props.onClose()
@@ -95,23 +68,51 @@ export function Sidebar(props: { open: boolean; onClose: () => void; onSettings:
               </button>
             )}
           </For>
+        </nav>
+        <div class="chats-head">
+          <h2>Chats</h2>
+          <button class="icon-button small" classList={{ on: searching() }} title="Search chats" aria-label="Search chats" aria-expanded={searching()} onClick={toggleSearch}>
+            <IconSearch />
+          </button>
+          <button
+            class="icon-button small"
+            title="New chat"
+            aria-label="New chat"
+            onClick={() => {
+              newChat()
+              setView("chat")
+              props.onClose()
+            }}
+          >
+            <IconPlus />
+          </button>
         </div>
-        <input class="search" type="search" placeholder="Search chats" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
-        <nav class="history">
+        <Show when={searching()}>
+          <input
+            class="search"
+            type="search"
+            placeholder="Search your chats"
+            aria-label="Words to look for"
+            value={query()}
+            onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => e.key === "Escape" && toggleSearch()}
+            ref={(el) => setTimeout(() => el.focus())}
+          />
+        </Show>
+        <nav class="history" aria-label="Chats">
           <Show when={conversations.length === 0}>
             <p class="muted empty-history">Your chats will appear here. They're stored only on this device.</p>
           </Show>
-          <For each={groups()}>
-            {(group) => (
-              <div class="history-group">
-                <div class="history-label">{group.label}</div>
-                <For each={group.items}>
-                  {(c) => (
+          <Show when={conversations.length > 0 && !found().length}>
+            <p class="muted empty-history">No chats mention “{query().trim()}”.</p>
+          </Show>
+          <For each={found()}>
+            {(c) => (
                     <div class={`history-item ${activeId() === c.id ? "active" : ""}`}>
                       <Show
                         when={renaming() === c.id}
                         fallback={
-                          <button class="history-title" onClick={() => open(c.id)} title={c.title}>
+                          <button class="history-title" onClick={() => open(c.id)} title={`${c.title} (${when(c.updatedAt)})`}>
                             <Show when={isStreaming(c.id)}>
                               <span class="live" />
                             </Show>
@@ -147,9 +148,6 @@ export function Sidebar(props: { open: boolean; onClose: () => void; onSettings:
                         </button>
                       </div>
                     </div>
-                  )}
-                </For>
-              </div>
             )}
           </For>
         </nav>
@@ -159,7 +157,6 @@ export function Sidebar(props: { open: boolean; onClose: () => void; onSettings:
               props.onClose()
               canInstall() ? void install() : props.onInstallHelp()
             }}>
-              <IconDownload />
               Install app
             </button>
           </Show>
@@ -170,7 +167,6 @@ export function Sidebar(props: { open: boolean; onClose: () => void; onSettings:
               props.onSettings()
             }}
           >
-            <IconSettings />
             Settings
           </button>
         </div>

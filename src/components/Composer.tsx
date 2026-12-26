@@ -11,8 +11,9 @@ import { AI_TOOLS, findTool } from "../lib/tools"
 import type { Attachment, RepoTarget, Settings } from "../lib/types"
 import { GitHubDialog, WebPageDialog } from "./AddDialogs"
 import { Enhance } from "./Enhance"
+import { comparing, ModelPicker, toggleCompare } from "./ModelPicker"
 import { SpecialistDialog } from "./Specialist"
-import { IconBot, IconBulb, IconCamera, IconCheck, IconFile, IconFolder, IconGitHub, IconGlobe, IconImage, IconLink, IconPlus, IconSend, IconSparkle, IconStop, IconX } from "./icons"
+import { IconBot, IconCamera, IconCheck, IconFile, IconFolder, IconGitHub, IconGlobe, IconImage, IconLink, IconPlus, IconSparkle, IconX } from "./icons"
 
 const THINKING: { value: NonNullable<Settings["thinking"]>; label: string; hint: string }[] = [
   { value: "auto", label: "Auto", hint: "Quick for easy messages, deeper for hard ones" },
@@ -26,7 +27,7 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
   const [error, setError] = createSignal<string>()
   const [dragging, setDragging] = createSignal(false)
   const [menu, setMenu] = createSignal(false)
-  const [menuPlace, setMenuPlace] = createSignal({ down: false, max: 520 })
+  const [menuRoom, setMenuRoom] = createSignal(520)
   const [tool, setTool] = createSignal<string>()
   const [dialog, setDialog] = createSignal<"github" | "web">()
   // A repo picked for the next message; once sent it stays connected to the chat.
@@ -50,6 +51,7 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
     if (id) setSpecialist(id, next)
     setPendingWho(id ? undefined : next)
   }
+  const thinking = () => THINKING.find((t) => t.value === (settings.thinking ?? "auto"))!
   let input!: HTMLTextAreaElement
   let picker!: HTMLInputElement
   let camera!: HTMLInputElement
@@ -106,7 +108,7 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
   }
 
   function submit() {
-    if (!canSend()) return
+    if (!canSend()) return input.focus()
     send(text().trim(), files(), tool(), pendingRepo(), pendingCowork(), pendingWho())
     setText("")
     setFiles([])
@@ -120,7 +122,7 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
 
   return (
     <form
-      class={`composer ${dragging() ? "dragging" : ""}`}
+      class={`composer ask ${dragging() ? "dragging" : ""}`}
       onSubmit={(e) => {
         e.preventDefault()
         submit()
@@ -182,16 +184,13 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
         <div class="tools-menu" ref={menuRoot}>
           <button
             type="button"
-            class="icon-button"
+            class="chip add"
             title="Add photos, files, GitHub and AI tools"
             aria-label="Add photos, files and tools"
             aria-expanded={menu()}
             onClick={() => {
-              // Open towards whichever side of the screen has more room, and fit within it.
-              const rect = menuRoot.getBoundingClientRect()
-              const above = rect.top - 16
-              const below = innerHeight - rect.bottom - 16
-              setMenuPlace({ down: below > above, max: Math.min(560, Math.max(above, below)) })
+              // It opens above the whole box, in the room there is.
+              setMenuRoom(Math.min(560, menuRoot.closest("form")!.getBoundingClientRect().top - 24))
               setMenu(!menu())
               // To say how many Cowork files there are.
               if (menu()) void restoreCowork()
@@ -200,7 +199,7 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
             <IconPlus />
           </button>
           <Show when={menu()}>
-            <div class={`menu ${menuPlace().down ? "down" : "up"}`} style={{ "max-height": `${menuPlace().max}px` }} role="menu">
+            <div class="menu" style={{ "max-height": `${menuRoom()}px` }} role="menu">
               <div class="menu-label">Add</div>
               <button type="button" role="menuitem" onClick={pick(() => picker.click())}>
                 <IconImage /> Photos & files
@@ -271,8 +270,13 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
             </div>
           </Show>
         </div>
-        <label class={`think ${(settings.thinking ?? "auto") === "auto" ? "" : "on"}`} title={`How hard it thinks: ${THINKING.find((t) => t.value === (settings.thinking ?? "auto"))!.hint.toLowerCase()}`}>
-          <IconBulb />
+        <ModelPicker />
+        {/* Drawn as a button that says what it's set to, with the menu itself lying over it. */}
+        <label class={`chip think ${(settings.thinking ?? "auto") === "auto" ? "" : "on"}`} title={`How hard it thinks: ${thinking().hint.toLowerCase()}`}>
+          <span aria-hidden="true">
+            <span class="long">Thinking: </span>
+            {thinking().label}
+          </span>
           <select aria-label="How hard it thinks" value={settings.thinking ?? "auto"} onChange={(e) => updateSettings({ thinking: e.currentTarget.value as Settings["thinking"] })}>
             <For each={THINKING}>
               {(t) => (
@@ -283,13 +287,16 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
             </For>
           </select>
         </label>
+        <button type="button" class={`chip compare ${comparing() ? "on" : ""}`} aria-pressed={comparing()} title="Send each message to two models at once" onClick={toggleCompare}>
+          Compare
+        </button>
         <input ref={picker} type="file" multiple accept={ACCEPT} hidden onChange={(e) => e.currentTarget.files && void add(e.currentTarget.files).then(() => (picker.value = ""))} />
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => e.currentTarget.files && void add(e.currentTarget.files).then(() => (camera.value = ""))} />
         <Show when={connected()}>
           {(r) => (
             <button
               type="button"
-              class="chip on repo-chip"
+              class="chip on extra"
               title="Disconnect this repo from the chat"
               onClick={() => (pendingRepo() ? setPendingRepo(undefined) : disconnectRepo(activeId()!))}
             >
@@ -301,7 +308,7 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
         </Show>
         <Show when={who()}>
           {(w) => (
-            <button type="button" class="chip on repo-chip" title="Go back to picking somebody for each question" onClick={() => chooseWho(undefined)}>
+            <button type="button" class="chip on extra" title="Go back to picking somebody for each question" onClick={() => chooseWho(undefined)}>
               <span>
                 {w().emoji ?? "🤖"} {w().name}
               </span>
@@ -310,14 +317,14 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
           )}
         </Show>
         <Show when={cowork()}>
-          <button type="button" class="chip on repo-chip" title="Stop the AI opening your Cowork files in this chat" onClick={toggleCowork}>
+          <button type="button" class="chip on extra" title="Stop the AI opening your Cowork files in this chat" onClick={toggleCowork}>
             <IconFolder />
             <span>Cowork files</span>
             <IconX />
           </button>
         </Show>
         <Show when={tool()}>
-          <button type="button" class="chip on" title="Remove tool" onClick={() => setTool(undefined)}>
+          <button type="button" class="chip on extra" title="Remove tool" onClick={() => setTool(undefined)}>
             <IconSparkle />
             {findTool(tool())!.label}
             <IconX />
@@ -339,20 +346,22 @@ export function Composer(props: { autofocus?: boolean; draft?: () => string | un
         <Show
           when={streaming()}
           fallback={
-            <button type="submit" class="send" disabled={!canSend()} aria-label="Send message">
-              <IconSend />
+            <button type="submit" class="send" aria-label="Send message">
+              Send
             </button>
           }
         >
-          <button type="button" class="send" aria-label="Stop generating" onClick={() => stop(activeId()!)}>
-            <IconStop />
+          <button type="button" class="send stop" aria-label="Stop generating" onClick={() => stop(activeId()!)}>
+            Stop
           </button>
         </Show>
       </div>
+      {/* Portaled out of this form: the dialogs have forms, and colours, of their own. */}
       <Show when={choosing()}>
-        <SpecialistDialog chosen={who()?.slug} onPick={chooseWho} onClose={() => setChoosing(false)} />
+        <Portal>
+          <SpecialistDialog chosen={who()?.slug} onPick={chooseWho} onClose={() => setChoosing(false)} />
+        </Portal>
       </Show>
-      {/* Portaled out of this form: the dialogs have forms of their own. */}
       <Show when={dialog()}>
         <Portal>
           <Show when={dialog() === "github"} fallback={<WebPageDialog onClose={() => setDialog(undefined)} onAdd={(list) => setFiles((f) => [...f, ...list])} />}>

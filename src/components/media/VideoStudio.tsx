@@ -110,14 +110,14 @@ export default function VideoStudio(props: { onMenu: () => void }) {
       </header>
       <div class="tool-body studio">
         <Show when={!models.loading && !models.error && !list().length}>
-          <NeedsPaid>Making videos uses OpenRouter's video models, which are all paid: from a few cents to a few dollars for a short clip, shown before you start.</NeedsPaid>
+          <NeedsPaid title="Make a video">Making videos uses OpenRouter's video models, which are all paid: from a few cents to a few dollars for a short clip, shown before you start.</NeedsPaid>
         </Show>
         <Show when={models.error}>
           <div class="notice error">Couldn't load the video models. Check your connection and reopen this screen.</div>
         </Show>
         <Show when={model()}>
           {(m) => (
-            <section class="ai-box">
+            <section class="ai-box ask">
               <textarea class="text-input" rows={3} aria-label="Describe the video" placeholder="Describe one short scene: what's in it, what moves, and how the camera moves…" value={prompt()} onInput={(e) => setPrompt(e.currentTarget.value)} />
               <Show when={!prompt()}>
                 <div class="chips">

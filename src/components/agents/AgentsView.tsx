@@ -64,7 +64,7 @@ export default function AgentsView(props: { onMenu: () => void }) {
       </div>
       <div class="tool-body agents-body" classList={{ "with-tray": tab() === "agency" && team().length > 0 }}>
         <Show when={tab() === "agency"}>
-          <p class="small-text muted">
+          <p class="lead">
             Specialist AI agents from{" "}
             <a href="https://github.com/msitarzewski/agency-agents" target="_blank" rel="noopener">
               The Agency
@@ -73,20 +73,21 @@ export default function AgentsView(props: { onMenu: () => void }) {
             server when you close the app. In Chat, Code, Design and the other areas, the best-suited one is brought in for you.
           </p>
           <form
-            class="pick-team"
+            class="pick-team ask ask-row"
             onSubmit={(e) => {
               e.preventDefault()
-              pick()
+              if (job().trim()) pick()
+              else e.currentTarget.querySelector("input")!.focus()
             }}
           >
             <input
               class="text-input"
-              placeholder="Describe a job and I'll pick the team, e.g. launch a website for my café"
+              placeholder="Describe a job, e.g. launch a website for my café"
               aria-label="Describe a job"
               value={job()}
               onInput={(e) => (setJob(e.currentTarget.value), setNobody(false))}
             />
-            <button class="button primary" type="submit" disabled={!job().trim() || !index()}>
+            <button class="button primary" type="submit" disabled={!index()}>
               Pick for me
             </button>
           </form>
@@ -111,7 +112,7 @@ export default function AgentsView(props: { onMenu: () => void }) {
             </For>
           </div>
           <Show when={!query() && !division() && index()}>
-            <h3 class="omni-h">Ready-made teams</h3>
+            <h2>Ready-made teams</h2>
             <div class="team-presets">
               <For each={TEAMS}>
                 {(preset) => {
@@ -126,7 +127,7 @@ export default function AgentsView(props: { onMenu: () => void }) {
                 }}
               </For>
             </div>
-            <h3 class="omni-h">All agents</h3>
+            <h2>All agents</h2>
           </Show>
           <div class="agent-grid">
             <For each={results().slice(0, shown())}>
@@ -136,8 +137,8 @@ export default function AgentsView(props: { onMenu: () => void }) {
                     <span class="agent-emoji">{a.emoji ?? "🤖"}</span>
                     <span class="agent-text">
                       <strong>{a.name}</strong>
-                      <span class="small-text agent-division" style={{ color: divisionOf(a)?.color }}>
-                        {divisionOf(a)?.label}
+                      <span class="small-text agent-division">
+                        <span class="division-dot" style={{ background: divisionOf(a)?.color }} /> {divisionOf(a)?.label}
                       </span>
                       <span class="small-text muted agent-desc">{a.vibe ?? a.description}</span>
                     </span>
@@ -241,7 +242,7 @@ function AssignTray(props: { team: AgentInfo[]; job: string; onRemove: (a: Agent
     props.onAssigned()
   }
   return (
-    <div class="assign-tray">
+    <div class="assign-tray ask">
       <div class="tray-team">
         <For each={props.team}>
           {(a, i) => (

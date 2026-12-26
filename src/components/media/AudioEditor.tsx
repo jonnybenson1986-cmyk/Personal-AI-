@@ -389,7 +389,7 @@ export default function AudioEditor(props: { onMenu: () => void }) {
         </div>
         <Show when={clip()}>
           <div class="transport">
-            <button class="send" aria-label={playing() ? "Pause" : "Play"} onClick={play}>
+            <button class="play" aria-label={playing() ? "Pause" : "Play"} onClick={play}>
               {playing() ? <IconPause /> : <IconPlay />}
             </button>
             <span class="small-text transport-time">{selLabel()}</span>
@@ -479,7 +479,7 @@ export default function AudioEditor(props: { onMenu: () => void }) {
             </div>
           </Show>
         </section>
-        <section class="ai-box">
+        <section class="ai-box ask">
           <h3>Text to speech</h3>
           <Show when={speakers().length} fallback={<p class="muted small-text">{voices.loading ? "Loading…" : "No voices are available right now. Unlock paid models in Settings → AI for more."}</p>}>
             <textarea class="text-input" rows={3} placeholder="Type something for an AI voice to say…" aria-label="Text to say" value={ttsText()} onInput={(e) => setTtsText(e.currentTarget.value)} />

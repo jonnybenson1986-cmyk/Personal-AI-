@@ -31,14 +31,16 @@ const defaults: Settings = {
   githubToken: "",
   recentRepos: [],
   system: "",
-  theme: "system",
+  theme: "light",
+  look: 2,
   models: DEFAULT_SELECTION,
   background: true,
 }
 
 function loadSettings(): Settings {
   try {
-    const stored = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") } as Settings
+    const kept = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings>
+    const stored = { ...defaults, ...kept } as Settings
     // Model choices saved before the switch to OpenRouter (bare ids like "claude-opus-5-5") no longer exist.
     // Settings from before OmniRoute was removed: its fields go, and its model names
     // (bare ids like "auto") aren't OpenRouter's, so those chats start on Auto (free).
@@ -46,8 +48,15 @@ function loadSettings(): Settings {
     const gone = ["provider", "omnirouteUrl", "omnirouteKey", "gateway"].filter((field) => field in old)
     for (const field of gone) delete old[field]
     if (!Array.isArray(stored.models) || !stored.models.length || !stored.models.every((m) => m?.id?.includes("/"))) stored.models = DEFAULT_SELECTION
+    // The app is designed light first now. "System" was the setting nobody had chosen, so it moves
+    // over once; choosing it (or Dark) from here on is kept.
+    const restyled = kept.look !== 2
+    if (restyled) {
+      if (stored.theme === "system") stored.theme = "light"
+      stored.look = 2
+    }
     // Saved straight away, so an old gateway key doesn't stay on the device.
-    if (gone.length) localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored))
+    if (gone.length || restyled) localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored))
     return stored
   } catch {
     return defaults

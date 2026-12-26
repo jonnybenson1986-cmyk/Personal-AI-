@@ -49,7 +49,6 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
   return (
     <div class="reply">
       <div class="reply-model">
-        <span class="dot" />
         {modelLabel(r().model, catalog())}
         {/* "Auto" picks a model per message; say which one answered. */}
         <Show when={r().servedBy && !r().servedBy!.startsWith(r().model.id.replace(/:free$/, ""))}>

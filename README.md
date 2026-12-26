@@ -4,7 +4,7 @@ A personal AI chat, coding, design and media app that runs on **free open models
 
 - **One AI provider, OpenRouter:** the site's own key (on Netlify) powers every device with nothing to paste. Free models work for everyone; every other model (GPT, Claude, Gemini, Grok and hundreds more) is unlocked per device with the site's passcode, or with your own OpenRouter key.
 - **Auto (free)** works out how hard each message is and picks a model to match: a quick one for small talk, the strongest free one for everything else, with others ready if it fails. **Auto (best)** does the same across every model once paid ones are unlocked, and keeps the expensive ones for hard questions. Or choose a specific model. The list is live, so new models appear on their own.
-- **Thinking** (beside the message box): **Auto** thinks harder about harder messages, **Quick** answers fast, and **Deep** thinks longer and checks its answer before it's final.
+- **Thinking** (in the message box): **Auto** thinks harder about harder messages, **Quick** answers fast, and **Deep** thinks longer and checks its answer before it's final.
 - **An agent that does the work, not only a chat.** In Chat it plans, uses its tools, looks at what came back and carries on until it's done: *find the docs, write the code, test it, then email me the summary* is one message. You see each step live ("Searching the web…", "Running the Python…"), with sources below the answer.
   - **Searches the web** and opens pages, with links to what it used. News, prices, versions and other things that change have to be looked up before it answers.
   - **Runs its code before giving it to you:** Python (with pandas, matplotlib and more), JavaScript, TypeScript and web pages. It reads the errors and fixes them. Charts and files it makes appear under the reply, and code blocks have a **Run** button. It all runs on your device, sealed off from the app and the internet.
@@ -13,7 +13,7 @@ A personal AI chat, coding, design and media app that runs on **free open models
   - Also exact sums and dates, Wikipedia, exchange rates, the weather, package versions, your past chats, the connected repo, and your Cowork files when you allow it.
 - **The right specialist for each thing.** The best-suited of the 283 agents below takes on each request in Chat, Code, Design, Cowork and the Improve buttons, with their name beside the work. Choose one yourself, or none, from the **+** menu or by tapping the name; turn it off in **Settings → Specialists**.
 - **Memory:** it keeps short notes about you (your shop, how you like things done) and uses them in later chats. See, add and forget them in **Settings → Memory**, or turn it off.
-- **Compare side by side:** send one message to two models at once.
+- **Compare side by side:** send one message to two models at once, with **Compare** in the message box (on a phone, it's in the model menu).
 - **The + menu** adds context and tools to a message:
   - **Photos & files** or **Take a photo**: images and text files.
   - **GitHub repo**: connect any repo, browse its files, and add the ones you want, plus an outline of the whole project. Private repos work with an optional GitHub token in Settings.
@@ -51,8 +51,8 @@ A personal AI chat, coding, design and media app that runs on **free open models
 - Streaming answers, the model's thought process where it shares one, Markdown and code highlighting.
 - **Code canvas:** preview HTML/SVG the AI writes, then copy or download it. Errors in the page are shown, with **Fix with AI**.
 - Edit a past message, regenerate an answer, or stop a reply mid-stream.
-- Chat history is searchable, grouped by date, and stored only on your device.
-- Installable app with offline access to past chats, dark/light themes, and a mobile layout.
+- Chat history is searchable (the magnifier beside **Chats**) and stored only on your device.
+- Installable app with offline access to past chats, light and dark themes (light unless you choose otherwise in Settings), and a mobile layout.
 
 ## Getting started
 
@@ -219,6 +219,10 @@ Browser (SolidJS PWA)
 | `src/lib/audioops.ts`, `src/components/media/AudioEditor.tsx` | Audio editor: cut, fade, gain, speed, WAV encoding (unit tested) |
 | `src/lib/media-ai.ts`, `src/lib/openrouter.ts` | Picture edits, transcription and speech; requests to OpenRouter's media endpoints |
 | `src/lib/enhance.ts` | Improving a prompt |
+
+### How it looks
+
+One idea runs through every screen: **the dark panel is where you tell the AI what to do, and yellow is the button that sets it going**. White marks what's selected or in hand, and everything else stays quiet on one left edge, parted by hairlines. In `src/styles.css`, the colours are at the top for light and dark, `.ask` is the dark panel (whatever is put in it takes its colours), and `--go` is the yellow. The typeface is [Red Hat Display and Red Hat Text](https://github.com/RedHatOfficial/RedHatFont) (SIL Open Font License), served with the app.
 
 ## Deploy to Netlify
 

@@ -8,7 +8,7 @@ import { errorMessage, isAbort, type JobHooks, resumeChat, streamChat } from "..
 import { specialistFor, withExpert } from "../../lib/roster"
 import type { Specialist } from "../../lib/specialists"
 import { settings } from "../../lib/store"
-import { IconMenu, IconPalette, IconSend, IconStop, IconTrash } from "../icons"
+import { IconMenu, IconTrash } from "../icons"
 import { Enhance } from "../Enhance"
 import { ModelPicker } from "../ModelPicker"
 import { SpecialistTag } from "../Specialist"
@@ -268,17 +268,18 @@ export default function DesignView(props: { onMenu: () => void }) {
             </For>
           </div>
         </Show>
-        <div class="design-stage" ref={stage}>
+        <div class="design-stage" classList={{ empty: !shown() }} ref={stage}>
           <Show
             when={shown()}
             fallback={
               <div class="design-empty">
-                <IconPalette />
-                <p>{streaming() !== undefined ? "Designing…" : `Describe a ${kind().label.toLowerCase()} and the AI will design it.`}</p>
+                <h1>{streaming() !== undefined ? "Designing…" : `Design ${/^[aeiou]/i.test(kind().label) ? "an" : "a"} ${kind().label.toLowerCase()}`}</h1>
                 <Show when={streaming() === undefined && !design()}>
-                  <button class="suggestion-chip" onClick={() => setInput(kind().example)}>
-                    Try: {kind().example}
-                  </button>
+                  <ul class="suggestions">
+                    <li>
+                      <button onClick={() => setInput(kind().example)}>{kind().example}</button>
+                    </li>
+                  </ul>
                 </Show>
               </div>
             }
@@ -311,7 +312,7 @@ export default function DesignView(props: { onMenu: () => void }) {
           <div class="notice error">{error()}</div>
         </Show>
         <form
-          class="design-input"
+          class="design-input ask"
           onSubmit={(e) => {
             e.preventDefault()
             void generate()
@@ -335,13 +336,13 @@ export default function DesignView(props: { onMenu: () => void }) {
           <Show
             when={streaming() === undefined}
             fallback={
-              <button class="send" type="button" aria-label="Stop" onClick={() => controller?.abort()}>
-                <IconStop />
+              <button class="send stop" type="button" onClick={() => controller?.abort()}>
+                Stop
               </button>
             }
           >
-            <button class="send" type="submit" aria-label={design() ? "Update design" : "Create design"} disabled={!input().trim()}>
-              <IconSend />
+            <button class="send" type="submit" aria-label={design() ? "Update design" : "Create design"}>
+              {design() ? "Update" : "Create"}
             </button>
           </Show>
         </form>

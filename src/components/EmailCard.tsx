@@ -135,7 +135,7 @@ export function EmailCard(props: { convId: string; replyId: string; draft: Email
         </Show>
         <div class="project-actions">
           <Show when={siteEmail().ready}>
-            <button class="button primary small-button" disabled={busy() || !!problem()} title={problem()} onClick={() => void send()}>
+            <button class="button primary go small-button" disabled={busy() || !!problem()} title={problem()} onClick={() => void send()}>
               {busy() ? "Sending…" : "Approve & send"}
             </button>
           </Show>

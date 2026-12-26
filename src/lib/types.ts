@@ -161,6 +161,8 @@ export interface Settings {
   recentRepos: string[]
   system: string
   theme: "system" | "light" | "dark"
+  /** Which design of the app the theme was last chosen under. */
+  look?: number
   models: ModelRef[]
   /** Generate replies on the site's server, so they finish even if the app is closed. */
   background: boolean

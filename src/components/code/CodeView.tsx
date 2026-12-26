@@ -23,7 +23,7 @@ import {
 } from "../../lib/workspace"
 import type { Problem } from "../../lib/verify"
 import { DiffView } from "../DiffView"
-import { IconBot, IconFile, IconFolder, IconGitHub, IconMenu, IconPlus, IconSend, IconStop, IconX } from "../icons"
+import { IconBot, IconFile, IconFolder, IconGitHub, IconMenu, IconPlus, IconX } from "../icons"
 import { Markdown } from "../Markdown"
 import { SpecialistTag } from "../Specialist"
 import { ModelPicker } from "../ModelPicker"
@@ -84,39 +84,39 @@ function Connect() {
     }
   }
   return (
-    <div class="code-connect">
-      <IconGitHub />
-      <h1>Open a GitHub repo</h1>
-      <p class="muted">Browse and edit its code, ask the AI to make changes, then commit and push from the terminal or with one tap.</p>
-      <form
-        class="inline"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void open()
-        }}
-      >
-        <input class="text-input" placeholder="owner/repo or github.com link" value={input()} onInput={(e) => setInput(e.currentTarget.value)} />
-        <button class="button primary" type="submit" disabled={busy() || !input().trim()}>
-          {busy() ? "Opening…" : "Open"}
-        </button>
-      </form>
+    <div class="welcome">
+      <h1>Which repo?</h1>
+      <p class="lead">
+        Browse and edit its code, ask the AI to make changes, then commit and push.{" "}
+        <Show when={!settings.githubToken}>Public repos open straight away; to push changes, add a GitHub token in Settings.</Show>
+      </p>
       <Show when={settings.recentRepos.length}>
-        <div class="recent">
-          <For each={settings.recentRepos}>
+        <ul class="suggestions">
+          <For each={settings.recentRepos.slice(0, 5)}>
             {(r) => (
-              <button class="chip" onClick={() => void open(r)}>
-                {r}
-              </button>
+              <li>
+                <button onClick={() => void open(r)}>{r}</button>
+              </li>
             )}
           </For>
-        </div>
+        </ul>
       </Show>
       <Show when={error()}>
         <div class="notice error">{error()}</div>
       </Show>
-      <Show when={!settings.githubToken}>
-        <p class="muted small-text">Public repos open without a token. To commit and push, add a GitHub token with write access in Settings.</p>
-      </Show>
+      <form
+        class="ask ask-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (input().trim()) void open()
+          else e.currentTarget.querySelector("input")!.focus()
+        }}
+      >
+        <input class="text-input" placeholder="owner/repo or github.com link" value={input()} onInput={(e) => setInput(e.currentTarget.value)} />
+        <button class="button primary" type="submit" disabled={busy()}>
+          {busy() ? "Opening…" : "Open"}
+        </button>
+      </form>
     </div>
   )
 }
@@ -334,7 +334,7 @@ function AiPane(props: { onShowFile: () => void }) {
         </For>
       </div>
       <form
-        class="code-ai-input"
+        class="code-ai-input ask"
         onSubmit={(e) => {
           e.preventDefault()
           send()
@@ -398,13 +398,13 @@ function AiPane(props: { onShowFile: () => void }) {
         <Show
           when={aiBusy()}
           fallback={
-            <button class="send" type="submit" aria-label="Ask the AI" disabled={!input().trim()}>
-              <IconSend />
+            <button class="send" type="submit" aria-label="Ask the AI">
+              Ask
             </button>
           }
         >
-          <button class="send" type="button" aria-label="Stop" onClick={stopAI}>
-            <IconStop />
+          <button class="send stop" type="button" onClick={stopAI}>
+            Stop
           </button>
         </Show>
       </form>

@@ -29,7 +29,7 @@ import {
 import { Markdown } from "../Markdown"
 import { SpecialistTag } from "../Specialist"
 import { ModelPicker } from "../ModelPicker"
-import { IconDownload, IconFile, IconFolder, IconMenu, IconPeople, IconPlus, IconSend, IconStop, IconTrash } from "../icons"
+import { IconDownload, IconFile, IconFolder, IconMenu, IconPlus, IconTrash } from "../icons"
 
 type Pane = "files" | "file" | "ai"
 
@@ -164,9 +164,8 @@ export default function CoworkView(props: { onMenu: () => void }) {
             when={cw.files.length}
             fallback={
               <div class="cw-empty">
-                <IconPeople />
-                <h3>Work on files with the AI</h3>
-                <p class="muted">Add documents, spreadsheets, PDFs, Word files, images or code. The AI reads them, answers questions and writes new or improved files.</p>
+                <h1>Work on your files</h1>
+                <p>Add documents, spreadsheets, PDFs, Word files, images or code. The AI reads them, answers questions and writes new or improved files.</p>
                 <button class="button primary" onClick={() => picker.click()}>
                   <IconPlus /> Add files
                 </button>
@@ -417,7 +416,7 @@ function AIPanel(props: { onOpen: (path: string) => void }) {
         </For>
       </div>
       <form
-        class="code-ai-input"
+        class="code-ai-input ask"
         onSubmit={(e) => {
           e.preventDefault()
           send()
@@ -438,13 +437,13 @@ function AIPanel(props: { onOpen: (path: string) => void }) {
         <Show
           when={aiBusy()}
           fallback={
-            <button class="send" type="submit" aria-label="Ask the AI" disabled={!input().trim()}>
-              <IconSend />
+            <button class="send" type="submit" aria-label="Ask the AI">
+              Ask
             </button>
           }
         >
-          <button class="send" type="button" aria-label="Stop" onClick={stopAI}>
-            <IconStop />
+          <button class="send stop" type="button" onClick={stopAI}>
+            Stop
           </button>
         </Show>
       </form>

@@ -1,10 +1,9 @@
 import { createEffect, createSignal, For, lazy, Match, on, onMount, Show, Suspense, Switch } from "solid-js"
 import { useRegisterSW } from "virtual:pwa-register/solid"
 import { InstallHelp, SettingsDialog } from "./components/Dialogs"
-import { IconCompose, IconMenu, IconX } from "./components/icons"
+import { IconMenu, IconPlus, IconX } from "./components/icons"
 import { Canvas } from "./components/Canvas"
 import { Composer } from "./components/Composer"
-import { ModelPicker } from "./components/ModelPicker"
 import { Sidebar } from "./components/Sidebar"
 import { Thread } from "./components/Thread"
 import { canChat, refreshCatalog, refreshStatus } from "./lib/catalog"
@@ -22,12 +21,7 @@ const VideoStudio = lazy(() => import("./components/media/VideoStudio"))
 const AudioEditor = lazy(() => import("./components/media/AudioEditor"))
 const AgentsView = lazy(() => import("./components/agents/AgentsView"))
 
-const SUGGESTIONS = [
-  "Explain a tricky concept simply",
-  "Build a single-page HTML to-do app",
-  "Help me write a polite but firm email",
-  "Plan a 3-day trip to Lisbon",
-]
+const SUGGESTIONS = ["Explain a tricky concept simply", "Build a single-page to-do app", "Write a polite but firm email", "Plan a 3-day trip"]
 
 export function App() {
   const [sidebar, setSidebar] = createSignal(false)
@@ -45,6 +39,9 @@ export function App() {
     const root = document.documentElement
     if (settings.theme === "system") root.removeAttribute("data-theme")
     else root.dataset.theme = settings.theme
+    // The bar a phone draws around the app goes with the page.
+    const page = getComputedStyle(root).getPropertyValue("--bg").trim()
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => settings.theme !== "system" && m.setAttribute("content", page))
   })
 
   // Without the key saved here, only what the site's own key covers can be offered.
@@ -120,15 +117,15 @@ export function App() {
             </main>
           </Show>
           <main class="main" style={{ display: view() === "chat" ? undefined : "none" }}>
-            <header class="topbar">
-              <button class="icon-button mobile-only" aria-label="Open sidebar" onClick={() => setSidebar(true)}>
+            {/* On a computer the sidebar has all of this. */}
+            <header class="topbar chat-top">
+              <button class="icon-button" aria-label="Open sidebar" onClick={() => setSidebar(true)}>
                 <IconMenu />
               </button>
-              <ModelPicker />
-              <span class="spacer" />
+              <strong class="chat-name">{activeConversation()?.title ?? "Jonny's AI"}</strong>
               <Show when={activeConversation()}>
                 <button class="icon-button" title="New chat" aria-label="New chat" onClick={newChat}>
-                  <IconCompose />
+                  <IconPlus />
                 </button>
               </Show>
             </header>
@@ -169,14 +166,16 @@ export function App() {
                       </button>
                     </p>
                   </Show>
-                  <Composer autofocus draft={draft} onDraftUsed={() => setDraft(undefined)} />
-                  <div class="suggestions">
+                  <ul class="suggestions">
                     <For each={SUGGESTIONS}>
                       {(s) => (
-                        <button onClick={() => setDraft(s)}>{s}</button>
+                        <li>
+                          <button onClick={() => setDraft(s)}>{s}</button>
+                        </li>
                       )}
                     </For>
-                  </div>
+                  </ul>
+                  <Composer autofocus draft={draft} onDraftUsed={() => setDraft(undefined)} />
                 </div>
                 </Show>
               }

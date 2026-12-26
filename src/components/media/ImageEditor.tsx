@@ -31,7 +31,7 @@ import { reason } from "../../lib/openrouter"
 import { paidModels } from "../../lib/providers"
 import { settings } from "../../lib/store"
 import { MediaModel, NeedsPaid, useMediaModel } from "./controls"
-import { IconCamera, IconCrop, IconFlip, IconImage, IconMenu, IconPen, IconRedo, IconRotate, IconSparkle, IconText, IconUndo } from "../icons"
+import { IconCamera, IconCrop, IconFlip, IconMenu, IconPen, IconRedo, IconRotate, IconSparkle, IconText, IconUndo } from "../icons"
 
 type Mark =
   | { kind: "stroke"; color: string; size: number; points: [number, number][] }
@@ -595,8 +595,8 @@ export default function ImageEditor(props: { onMenu: () => void; switcher: JSX.E
           when={doc()}
           fallback={
             <div class="photo-empty">
-              <IconImage />
-              <p class="muted">Open a photo to edit it, or take one with your camera. To make a new picture with AI, choose Create above.</p>
+              <h1>Edit a photo</h1>
+              <p class="lead">Open one, or take one with your camera. To make a new picture with AI, choose Create above.</p>
               <div class="tool-actions">
                 <button class="button primary" onClick={() => picker.click()}>
                   Open photo

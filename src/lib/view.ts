@@ -3,12 +3,13 @@ import { createSignal } from "solid-js"
 // A view saved before Omni was removed ("omni") isn't in the list, so the app opens on Chat.
 export type View = "chat" | "code" | "design" | "cowork" | "agents" | "image" | "video" | "audio"
 
-export const VIEWS: { id: View; label: string }[] = [
+/** In the order they're listed; `first` starts a new group: talking, working, making. */
+export const VIEWS: { id: View; label: string; first?: boolean }[] = [
   { id: "chat", label: "Chat" },
-  { id: "code", label: "Code" },
-  { id: "design", label: "Design" },
+  { id: "code", label: "Code", first: true },
   { id: "cowork", label: "Cowork" },
   { id: "agents", label: "Agents" },
+  { id: "design", label: "Design", first: true },
   { id: "image", label: "Images" },
   { id: "video", label: "Video" },
   { id: "audio", label: "Audio" },

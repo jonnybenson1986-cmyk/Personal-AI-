@@ -86,14 +86,14 @@ export default function ImageStudio(props: { onMenu: () => void; switcher: JSX.E
       </header>
       <div class="tool-body studio">
         <Show when={!all.loading && !all.error && !models().length}>
-          <NeedsPaid>Every picture model on OpenRouter is paid at the moment (most pictures cost $0.02 to $0.15). Editing photos yourself is free: choose Edit above.</NeedsPaid>
+          <NeedsPaid title="Make a picture">Every picture model on OpenRouter is paid at the moment (most pictures cost $0.02 to $0.15). Editing photos yourself is free: choose Edit above.</NeedsPaid>
         </Show>
         <Show when={all.error}>
           <div class="notice error">Couldn't load the picture models. Check your connection and reopen this screen.</div>
         </Show>
         <Show when={model()}>
           {(m) => (
-            <section class="ai-box">
+            <section class="ai-box ask">
               <textarea
                 class="text-input"
                 rows={3}
