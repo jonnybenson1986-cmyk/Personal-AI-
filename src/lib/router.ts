@@ -69,6 +69,7 @@ export const mustSearch = (text: string) => LOOK.test(text) || (!ELSEWHERE.test(
 
 /** Whether a message is about writing or running software. */
 export const aboutCode = (text: string) =>
+  /\b(make|build|create|write|design|code|generate|fix|test|run|give me)\b.*\b(page|calculator|converter|generator|form|dashboard|quiz|timer|stopwatch|counter|tracker|widget|animation|prototype|to-?do|tool|bot|scraper|template)\b/i.test(text) ||
   /```|\b(code|coding|program(ming)?|script|function|class|api|sdk|library|framework|package|npm|pip|javascript|typescript|python|java|rust|golang|php|ruby|swift|kotlin|sql|css|html|react|vue|svelte|angular|node(\.?js)?|django|flask|website|web ?(app|page|site)|app|game|bug|debug|compile|deploy|algorithm|regex|json|csv|excel|spreadsheet|chart|plot|graph|dataset|simulat\w+)\b/i.test(text)
 
 export interface Needs {

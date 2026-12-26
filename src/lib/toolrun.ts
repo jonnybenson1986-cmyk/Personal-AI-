@@ -4,6 +4,7 @@
 import { calculateTool, filePart, pageText, readPageTool, type ToolCall, type ToolResult } from "../../netlify/shared/toolloop.ts"
 import { excerpt, searchChats } from "./chattools.ts"
 import { decodeText, isImage } from "./history.ts"
+import { describeRun, didRun, type Language, type Outcome, record, type RunRecord } from "./sandbox/report.ts"
 import type { Attachment, Conversation, RepoTarget } from "./types"
 import { checkPackage, searchFromHere } from "./websearch.ts"
 
@@ -11,15 +12,24 @@ export interface ToolContext {
   conversationId: string
   chats: Conversation[]
   attachments: Attachment[]
+  /** Everything attached anywhere in the chat, for code to work on. */
+  files?: Attachment[]
   repo?: RepoTarget
   githubToken: string
   /** Whether the site can search the whole web, and this device's pass if it's the owner's. */
   siteSearch?: boolean
   sitePass?: string
   signal: AbortSignal
+  /** Says what's going on now, for something that has stages. */
+  now?(doing: string): void
 }
 
-const fail = (text: string, did?: string): ToolResult => ({ text: `Error: ${text}`, did })
+/** What a tool on this device gives: for the model, and to show the user. */
+export interface DeviceResult extends ToolResult {
+  run?: RunRecord
+}
+
+const fail = (text: string, did?: string): DeviceResult => ({ text: `Error: ${text}`, did })
 
 const PATIENCE_MS = 12_000
 
@@ -125,7 +135,29 @@ const nearest = (paths: string[], want: string) => {
   return paths.find((p) => p === want) ?? paths.find((p) => p.toLowerCase() === w) ?? (w ? paths.find((p) => p.toLowerCase().endsWith(`/${w}`)) : undefined)
 }
 
-async function run(name: string, a: Record<string, unknown>, c: ToolContext): Promise<ToolResult> {
+const MAIN: Record<Language, string> = { python: "main.py", javascript: "main.js", typescript: "main.ts", html: "index.html" }
+const bytesOf = (data: string) => Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0))
+
+/** Runs a program with the chat's files beside it. */
+export async function runProgram(a: { language: Language; code: string; files?: { path: string; content: string }[]; test?: string; input?: string }, c: Pick<ToolContext, "files" | "signal" | "now">): Promise<{ outcome: Outcome; record: RunRecord; told: string; did: string }> {
+  const { runCode } = await import("./sandbox/run")
+  const files: Record<string, string | Uint8Array> = {}
+  for (const f of c.files ?? []) files[plainPath(f.name)] = isImage(f) && a.language === "html" ? `data:${f.mediaType};base64,${f.data}` : isImage(f) ? bytesOf(f.data) : decodeText(f.data)
+  for (const f of a.files ?? []) if (plainPath(f.path)) files[plainPath(f.path)] = f.content
+  const entry = MAIN[a.language]
+  files[entry] = a.code
+  const outcome = await runCode({ language: a.language, files, entry, test: a.test, input: a.input, signal: c.signal, now: c.now })
+  return { outcome, record: record(a.language, a.code, outcome), told: describeRun(a.language, outcome), did: didRun(a.language, outcome) }
+}
+
+/** A path that stays in the program's own folder. */
+const plainPath = (path: string) =>
+  path
+    .split(/[\\/]/)
+    .filter((p) => p && p !== "." && p !== "..")
+    .join("/")
+
+async function run(name: string, a: Record<string, unknown>, c: ToolContext): Promise<DeviceResult> {
   const s = (k: string) => String(a[k] ?? "").trim()
   const from = Number(a.from) || 0
   switch (name) {
@@ -135,6 +167,11 @@ async function run(name: string, a: Record<string, unknown>, c: ToolContext): Pr
       return readPageTool(s("url"), (url) => readPage(url, c.signal))
     case "web_search":
       return searchFromHere(a, { site: !!c.siteSearch, sitePass: c.sitePass, get: getJson, signal: c.signal })
+    case "run_code": {
+      if (!s("code")) return fail("there was no code to run")
+      const r = await runProgram({ language: a.language as Language, code: String(a.code), files: a.files as { path: string; content: string }[] | undefined, test: s("test") || undefined, input: a.input === undefined ? undefined : String(a.input) }, c)
+      return { text: r.told, did: r.did, ...(r.outcome.broke ? {} : { run: r.record }) }
+    }
     case "check_package":
       return checkPackage(s("name"), s("registry"), getJson, c.signal)
     case "search_wikipedia":
@@ -209,7 +246,7 @@ async function run(name: string, a: Record<string, unknown>, c: ToolContext): Pr
 }
 
 /** Runs one tool. Problems come back as answers, so the model can carry on; being stopped doesn't. */
-export async function runTool(call: ToolCall, args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
+export async function runTool(call: ToolCall, args: Record<string, unknown>, context: ToolContext): Promise<DeviceResult> {
   try {
     return await run(call.name, args, context)
   } catch (e) {

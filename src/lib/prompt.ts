@@ -60,6 +60,7 @@ const GUIDES: [string, string][] = [
   ["search_wikipedia", "search_wikipedia: to check facts about people, places, events, science and history before stating them."],
   ["read_web_page", "read_web_page: to open a page they name, or one linked in something you've read. It won't open an address you make up."],
   ["check_package", "check_package: before you name a package's version or write an install command."],
+  ["run_code", "run_code: test any program you write, with cases that could break it, and fix what fails before you answer. Use it too for sums over data, statistics, dates and anything with many steps, and to draw charts. Skip it for a few lines that plainly work, and for code that needs a server, a key or a device: then say it's untested. Give the finished code in your answer as well, since they don't see it otherwise."],
   ["convert_currency", "convert_currency and get_weather: for live rates and forecasts. Give the date of what you quote."],
   ["search_past_chats", "search_past_chats: when they mention something from another conversation."],
   ["remember", "remember: when they tell you something lasting about themselves, their work or how they like things done. Don't keep secrets, passwords or passing details."],

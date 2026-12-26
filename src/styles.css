@@ -4293,3 +4293,117 @@ button.specialist-tag:hover {
     animation: none;
   }
 }
+
+/* Code that was run */
+
+.steps-taken .failed svg {
+  color: var(--text-2);
+}
+
+.runs {
+  margin: 10px 0;
+  font-size: 13.5px;
+}
+
+.runs summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.run {
+  margin: 8px 0 14px;
+}
+
+.run-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--text-2);
+}
+
+.run-head svg {
+  width: 13px;
+}
+
+.run-ok {
+  color: var(--ok);
+}
+
+.run-bad {
+  color: var(--danger);
+}
+
+.run-code,
+.run-output {
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font: 12.5px/1.5 var(--mono);
+  white-space: pre;
+}
+
+.run-output {
+  border: 1px solid var(--border);
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.run-output.bad {
+  border-color: var(--danger);
+}
+
+.made-picture {
+  margin: 10px 0;
+}
+
+.made-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.made-picture figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.made-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.made-files .file-chip svg {
+  width: 14px;
+}
+
+.run-panel {
+  flex: 1;
+  overflow: auto;
+  padding: 14px;
+}
+
+.run-panel .run-output {
+  max-height: none;
+  margin-top: 12px;
+}
+
+.run-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}

@@ -1,7 +1,7 @@
 import { createStore, produce, reconcile } from "solid-js/store"
 import { createSignal } from "solid-js"
 import { del, get, set } from "idb-keyval"
-import { estimateTokens, fitMessages, type HistorySummary, inputBudget, pickReply, summaryCovers, summaryRequest } from "./history"
+import { estimateTokens, fitMessages, type HistorySummary, inputBudget, isImage, pickReply, summaryCovers, summaryRequest } from "./history"
 import { toolNames } from "./chattools"
 import { notesFor } from "./memory"
 import { DEFAULT_SELECTION } from "./models"
@@ -288,12 +288,13 @@ const replyEvents = (update: (fn: (r: Reply) => void) => void): StreamEvents => 
   thinking: (d) => update((r) => (r.thinking += d)),
   servedBy: (m) => update((r) => (r.servedBy = m)),
   restart: () => update((r) => (r.text = "")),
-  steps: ({ doing, activity, sources, checking }) =>
+  steps: ({ doing, activity, sources, runs, checking }) =>
     update((r) => {
       if ((doing ?? []).join() !== (r.doing ?? []).join()) r.doing = doing?.length ? [...doing] : undefined
       // Sent with every update; only changes are worth drawing.
       if (activity && activity.length !== r.activity?.length) r.activity = [...activity]
       if (sources && sources.length !== r.sources?.length) r.sources = sources.map((s) => ({ ...s }))
+      if (runs && runs.length !== r.runs?.length) r.runs = [...runs]
       if (!!r.checking !== !!checking) r.checking = checking || undefined
     }),
 })
@@ -409,9 +410,10 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
       : specialistFor(current.text, "chat", { auto: settings.specialists !== false, chosen: chosen?.slug, current: pickReply(history.at(-1) ?? current, model)?.specialist?.slug }),
   ])
   if (expert && !saved.specialist) update((r) => (r.specialist = expert.who))
+  const coding = aboutCode(current.text) || current.tool === "code" || !!snapshot.repo
   const tools = saved.route?.tools ??
     (canUseTools(model)
-      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding: aboutCode(current.text) || current.tool === "code" || !!snapshot.repo, comparing })
+      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding, running: coding || current.attachments.some((a) => !isImage(a)) || level === "deep", comparing })
       : [])
   // What it remembers about today's world may be wrong, unless the user gave it the page or file to go by.
   const first = saved.route ? saved.route.first : tools.includes("web_search") && !current.attachments.length && mustSearch(current.text) ? "web_search" : undefined
@@ -433,7 +435,7 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
   })
   const { messages } = fitMessages(system, history, current, model, budget, snapshot.summary)
   const choice = chooseModels(model, level, { tools: tools.length > 0, vision: hasImages(messages), tokens: messages.reduce((n, m) => n + estimateTokens(m), 0) })
-  const route: Route = saved.route ?? { level, models: choice.models, effort: choice.effort, tools, search, first, check: level === "deep" && !comparing }
+  const route: Route = saved.route ?? { level, models: choice.models, effort: choice.effort, tools, search, first, check: level === "deep" && !comparing, long: ((coding || !!first) && level !== "quick") || undefined }
   update((r) => (r.route = route))
 
   const result = await ask({
@@ -454,8 +456,9 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
         void save(convId)
       },
     },
-    context: { conversationId: convId, chats: conversations, attachments: current.attachments, repo: snapshot.repo, githubToken: settings.githubToken, siteSearch: siteSearch(), sitePass: settings.sitePass, signal },
+    context: { conversationId: convId, chats: conversations, attachments: current.attachments, files: snapshot.turns.slice(0, index + 1).flatMap((t) => t.attachments), repo: snapshot.repo, githubToken: settings.githubToken, siteSearch: siteSearch(), sitePass: settings.sitePass, signal },
     progress: saved.progress,
+    answer: () => conversations.find((c) => c.id === convId)?.turns.find((t) => t.id === turnId)?.replies.find((r) => r.id === replyId)?.text ?? "",
     keep: (progress) => {
       update((r) => {
         r.progress = progress

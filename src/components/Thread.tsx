@@ -8,9 +8,10 @@ import { conversations, editAndResend, isStreaming, regenerate, setSpecialist } 
 import { findTool } from "../lib/tools"
 import { Markdown } from "./Markdown"
 import { PushCard } from "./PushCard"
+import { Runs } from "./Runs"
 import { SpecialistDialog, SpecialistTag } from "./Specialist"
 import type { Conversation, Reply, Turn } from "../lib/types"
-import { IconCheck, IconCopy, IconEdit, IconFile, IconRefresh } from "./icons"
+import { IconCheck, IconCopy, IconEdit, IconFile, IconRefresh, IconX } from "./icons"
 
 function CopyButton(props: { text: () => string; label?: string }) {
   const [done, setDone] = createSignal(false)
@@ -31,6 +32,9 @@ function CopyButton(props: { text: () => string; label?: string }) {
     </button>
   )
 }
+
+/** Something it tried that didn't work out. */
+const failed = (step: string) => /^(Couldn't|Didn't)\b|^Ran the \w+: (?!it works)/.test(step)
 
 function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare: boolean; turn: Turn }) {
   const r = () => props.reply
@@ -68,8 +72,8 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
         <ul class="steps-taken" aria-label="What it did">
           <For each={r().activity}>
             {(a) => (
-              <li>
-                <IconCheck /> {a}
+              <li class={failed(a) ? "failed" : undefined}>
+                {failed(a) ? <IconX /> : <IconCheck />} {a}
               </li>
             )}
           </For>
@@ -96,6 +100,9 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
       </Show>
       <Show when={r().text}>
         <Markdown text={r().text} />
+      </Show>
+      <Show when={r().runs?.length}>
+        <Runs runs={r().runs!} />
       </Show>
       <Show when={r().checking}>
         <p class="small-text shimmer" role="status">

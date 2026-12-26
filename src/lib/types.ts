@@ -1,4 +1,5 @@
 import type { Source } from "../../netlify/shared/toolloop.ts"
+import type { RunRecord } from "./sandbox/report"
 import type { Specialist } from "./specialists"
 
 export interface ModelRef {
@@ -63,6 +64,8 @@ export interface Reply {
   activity?: string[]
   /** Pages the answer drew on. */
   sources?: Source[]
+  /** Code it ran, what that printed, and the files it made. */
+  runs?: RunRecord[]
   /** The answer is written and being looked over. */
   checking?: boolean
   /** Set once this reply's file changes were pushed to GitHub. */
@@ -77,8 +80,11 @@ export interface ReplyProgress {
   /** Steps shown from before the part being worked on. */
   activity: string[]
   sources: Source[]
-  /** Lookups asked for but not made yet. */
-  handover?: { calls: { id: string; name: string; args: string }[]; messages: unknown[] }
+  runs?: RunRecord[]
+  /** Lookups asked for but not made yet, and how many times they've been started. */
+  handover?: { calls: { id: string; name: string; args: string }[]; messages: unknown[]; tries?: number }
+  /** How many times code in the answer has been sent back to be fixed. */
+  fixes?: number
 }
 
 /** Decisions made about a message before it's answered. */
@@ -184,6 +190,7 @@ export interface Steps {
   doing?: string[]
   activity?: string[]
   sources?: Source[]
+  runs?: RunRecord[]
   checking?: boolean
 }
 

@@ -13,7 +13,8 @@ import { ownKeyRefused, setOwnKeyState } from "./route"
 import { effortFor, isAuto, type Level, pickModels } from "./router"
 import { hasImages, visionModel } from "./routing"
 import { toolSpecs } from "./chattools"
-import { runTool, type ToolContext } from "./toolrun"
+import { fixIt, isFault, programIn } from "./proof"
+import { type DeviceResult, runProgram, runTool, type ToolContext } from "./toolrun"
 import type { ModelInfo, ModelRef, ReplyProgress, Steps, StreamEvents, StreamResult } from "./types"
 
 export interface Credentials {
@@ -251,6 +252,10 @@ async function here(req: StretchRequest): Promise<StreamResult & { handover?: Ha
   return { notice: into.notice }
 }
 
+/** How often broken code in an answer is sent back, and how often one run may be started again after the app closed. */
+const MOST_FIXES = 2
+const MOST_TRIES = 3
+
 export interface ReplyRequest extends Stretch {
   credentials: Credentials
   signal: AbortSignal
@@ -260,6 +265,8 @@ export interface ReplyRequest extends Stretch {
   /** Where to go on from, when the app closed partway, and a job that was running for it. */
   progress?: ReplyProgress
   resume?: { job: string; clear(): void }
+  /** The answer as it stands, for its code to be tried out. */
+  answer?(): string
   /** Called with how far it's got whenever that changes, to be saved. */
   keep?(progress: ReplyProgress): void
 }
@@ -273,28 +280,68 @@ export async function reply(req: ReplyRequest): Promise<StreamResult> {
   let shown = { activity: at.activity, sources: at.sources }
   const steps = (s: Steps) => {
     shown = { activity: [...at.activity, ...(s.activity ?? [])], sources: [...at.sources, ...(s.sources ?? []).filter((x) => !at.sources.some((y) => y.url === x.url))] }
-    req.events.steps?.({ ...shown, doing: s.doing, checking: s.checking })
+    req.events.steps?.({ ...shown, runs: at.runs, doing: s.doing, checking: s.checking })
   }
   const events: StreamEvents = { ...req.events, steps }
 
+  /** Runs the program in a finished answer, if the AI didn't. Gives where to go on from when it has to be fixed. */
+  const proved = async (): Promise<ReplyProgress | undefined> => {
+    if (!req.tools?.includes("run_code") || !req.answer) return undefined
+    const answer = req.answer()
+    const program = programIn(answer)
+    // Already run by the AI, just as it is here.
+    if (!program || at.runs?.some((r) => r.ok && r.code?.trim() === program.code.trim())) return undefined
+    steps({ doing: [`Trying out the ${program.language === "html" ? "page" : "code"}`] })
+    const r = await runProgram(program, { ...req.context, now: (text) => steps({ doing: [text] }) })
+    const fault = isFault(r.outcome)
+    if (fault || r.outcome.ok) {
+      at = { ...at, activity: [...shown.activity, r.did], sources: shown.sources, runs: [...(at.runs ?? []), r.record] }
+      steps({})
+    } else steps({})
+    if (!fault || (at.fixes ?? 0) >= MOST_FIXES) return undefined
+    return { ...at, trail: [...at.trail, { role: "assistant", content: answer }, { role: "user", content: fixIt(r.told) }], fixes: (at.fixes ?? 0) + 1 }
+  }
+
   // The model's own limits end this; the count here only guards against a fault.
-  for (let i = 0; i <= (req.long ? LONG_ROUNDS : CHAT_ROUNDS) + 2; i++) {
+  for (let i = 0; i <= (req.long ? LONG_ROUNDS : CHAT_ROUNDS) + 2 + MOST_FIXES; i++) {
     if (!at.handover) {
       const result = await withKey((): Promise<StreamResult & { handover?: Handover }> => {
         const running = resume
         resume = undefined
         return running ? followJob(running.job, restartEvents(events, running.clear), req.signal) : stretch({ ...req, events, messages: [...req.messages, ...at.trail] })
       })
-      if (!result.handover) return { notice: together(result.notice, !refused && ownKeyRefused() && KEY_SET_ASIDE) }
-      at = { trail: at.trail, ...shown, handover: result.handover }
-      req.keep?.(at)
+      if (!result.handover) {
+        const again = await proved()
+        if (!again) return { notice: together(result.notice, !refused && ownKeyRefused() && KEY_SET_ASIDE) }
+        at = again
+        req.keep?.(at)
+        events.restart?.()
+        steps({})
+        continue
+      }
+      at = { ...at, ...shown, handover: result.handover }
     }
-    const { calls, messages } = at.handover!
-    steps({ doing: describeCalls(calls) })
-    const found = await Promise.all(calls.map(async (c) => ({ id: c.id, result: await runTool(c, argsOf(c.args), req.context) })))
+    // Counted before they start: if one brings the app down, it isn't tried for ever.
+    const { calls, messages, tries = 0 } = at.handover!
+    at = { ...at, handover: { ...at.handover!, tries: tries + 1 } }
+    req.keep?.(at)
+    const doing = calls.map((c) => describeCalls([c])[0])
+    const showDoing = () => steps({ doing: [...new Set(doing)] })
+    showDoing()
+    const found = await Promise.all(
+      calls.map(async (c, i) => {
+        if (c.name === "run_code" && tries >= MOST_TRIES) return { id: c.id, result: { text: "Error: the app was closed or stopped each time this ran, so it wasn't run again. Give your answer without it, and say the code hasn't been tested." } as DeviceResult }
+        const now = (text: string) => {
+          doing[i] = text
+          showDoing()
+        }
+        return { id: c.id, result: await runTool(c, argsOf(c.args), { ...req.context, now }) }
+      }),
+    )
     const did = { text: "", activity: [...at.activity], sources: [...at.sources] }
     for (const f of found) note(did, f.result)
-    at = { trail: [...at.trail, ...messages, ...found.map((f) => ({ role: "tool", tool_call_id: f.id, content: f.result.text }))], activity: did.activity, sources: did.sources }
+    const runs = [...(at.runs ?? []), ...found.flatMap((f) => f.result.run ?? [])]
+    at = { trail: [...at.trail, ...messages, ...found.map((f) => ({ role: "tool", tool_call_id: f.id, content: f.result.text }))], activity: did.activity, sources: did.sources, ...(runs.length ? { runs } : {}), ...(at.fixes ? { fixes: at.fixes } : {}) }
     req.keep?.(at)
     events.restart?.()
     steps({})

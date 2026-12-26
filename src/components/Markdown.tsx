@@ -2,7 +2,7 @@ import { createEffect, createSignal, on, onCleanup } from "solid-js"
 import { download, setCanvas } from "../lib/canvas"
 import { fileExtension, renderMarkdown } from "../lib/markdown"
 
-/** What the Preview, Download and Copy buttons on a code block do, wherever the reply is shown. */
+/** What the Preview, Run, Download and Copy buttons on a code block do, wherever the reply is shown. */
 async function codeAction(e: MouseEvent, title?: string) {
   const button = (e.target as HTMLElement).closest<HTMLButtonElement>(".code-action[data-action]")
   const block = button?.closest<HTMLElement>(".code")
@@ -11,6 +11,7 @@ async function codeAction(e: MouseEvent, title?: string) {
   const lang = block.dataset.lang ?? ""
   const path = block.dataset.path
   if (button.dataset.action === "preview") setCanvas({ title: path || title || "Preview", lang, code })
+  if (button.dataset.action === "run") setCanvas({ title: path || title || "Program", lang, code, run: true })
   if (button.dataset.action === "download") download(path?.split("/").pop() || `code.${fileExtension(lang)}`, code)
   if (button.dataset.action === "copy") {
     const ok = await navigator.clipboard.writeText(code).then(() => true, () => false)

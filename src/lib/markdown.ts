@@ -17,7 +17,8 @@ const marked = new Marked({
       const html = language ? hljs.highlight(text, { language }).value : hljs.highlightAuto(text).value
       const label = escapeHtml(path ?? first.replace(/[^\w+#.-]/g, "") ?? "")
       const langAttr = escapeHtml(language ?? fromPath ?? "")
-      const preview = canPreview(language ?? fromPath ?? "", text) ? `<button type="button" class="code-action" data-action="preview">Preview</button>` : ""
+      const button = (action: string, name: string) => `<button type="button" class="code-action" data-action="${action}">${name}</button>`
+      const preview = canPreview(language ?? fromPath ?? "", text) ? button("preview", "Preview") : canRun(language ?? fromPath ?? "") ? button("run", "Run") : ""
       return `<div class="code" data-lang="${langAttr}" data-path="${escapeHtml(path ?? "")}"><div class="code-bar"><span>${label || "code"}</span><span class="code-actions">${preview}<button type="button" class="code-action" data-action="download">Download</button><button type="button" class="code-action" data-action="copy">Copy</button></span></div><pre><code class="hljs">${html}</code></pre></div>`
     },
     // Shown as a link, not loaded (see LOADS).
@@ -56,6 +57,9 @@ function escapeHtml(text: string) {
 export function canPreview(lang: string, code: string) {
   return /^(html|svg|xml)$/i.test(lang) || /^\s*(<!doctype html|<html|<svg)/i.test(code)
 }
+
+/** Programs that can run in the sandbox. */
+export const canRun = (lang: string) => /^(python|py|javascript|js|mjs|typescript|ts)$/i.test(lang)
 
 const EXTENSIONS: Record<string, string> = {
   javascript: "js", js: "js", typescript: "ts", ts: "ts", tsx: "tsx", jsx: "jsx", python: "py", py: "py", html: "html", css: "css",

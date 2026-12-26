@@ -23,6 +23,20 @@ const DEVICE: Record<string, ToolSpec> = Object.fromEntries(
   ].map((t) => [t.function.name, t]),
 )
 
+/** Runs on the device, in the sandbox (sandbox/run.ts). */
+export const RUN_CODE = toolSpec(
+  "run_code",
+  "Runs a program in a sealed sandbox and returns what it printed, its errors and the files it made. Use it to test code before you give it, to work through data, and to draw charts. Python 3.14 has its standard library, numpy, pandas, scipy, matplotlib, scikit-learn, sympy, Pillow, openpyxl and pure-Python packages from PyPI. JavaScript and TypeScript can import npm packages that work in a browser, and Node's fs, path, assert and test. html opens a whole page and reports its errors and text. Files the user attached are in the working folder under their own names. There's no internet, keyboard or server in it. The user sees any charts and files it makes.",
+  {
+    language: { type: "string", enum: ["python", "javascript", "typescript", "html"] },
+    code: text("The whole program, or the whole page"),
+    files: { type: "array", description: "Other files it needs", items: { type: "object", properties: { path: text("Such as utils.py or style.css"), content: text("The whole file") }, required: ["path", "content"] } },
+    test: text("For html: JavaScript to run in the page once it's open, such as clicking a button. What it returns is reported"),
+    input: text("What to give input(), one answer to a line"),
+  },
+  ["language", "code"],
+)
+
 export interface ToolSetting {
   /** Small talk and rewording need nothing. */
   smallTalk: boolean
@@ -38,6 +52,8 @@ export interface ToolSetting {
   paidSearch?: boolean
   /** The question is about software. */
   coding?: boolean
+  /** Something in it could be worked out by a program: it's about code or data, or there's a file. */
+  running?: boolean
   /** Two models are answering side by side: neither should save things, or it'd happen twice. */
   comparing: boolean
 }
@@ -51,6 +67,7 @@ export function toolNames(s: ToolSetting): string[] {
     "read_web_page",
     "search_wikipedia",
     ...(s.coding ? ["check_package"] : []),
+    ...(s.running ? ["run_code"] : []),
     "convert_currency",
     "get_weather",
     ...(s.memory && s.otherChats ? ["search_past_chats"] : []),
@@ -62,7 +79,7 @@ export function toolNames(s: ToolSetting): string[] {
   ]
 }
 
-export const toolSpecs = (names: string[]): ToolSpec[] => names.flatMap((n) => (n === "calculate" ? CALCULATE : n === "read_web_page" ? READ_WEB_PAGE : n === "web_search" ? WEB_SEARCH : (DEVICE[n] ?? [])))
+export const toolSpecs = (names: string[]): ToolSpec[] => names.flatMap((n) => (n === "calculate" ? CALCULATE : n === "read_web_page" ? READ_WEB_PAGE : n === "web_search" ? WEB_SEARCH : n === "run_code" ? RUN_CODE : (DEVICE[n] ?? [])))
 
 const COMMON = new Set("the and for are was were you your with that this from have has what when where which about would could should there their they them then than into just like some more also been will can did does how why who our out not but all any".split(" "))
 const words = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w))

@@ -11,7 +11,7 @@ const one = (path: string, content: string, files: Record<string, string> = {}) 
 
 test("this app's own source passes the checks, so real code isn't flagged", () => {
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)]))
-  const files = [...walk("src"), ...walk("netlify"), ...walk("tests"), ...walk("scripts"), "index.html", "package.json", "tsconfig.json", "vite.config.ts"].filter((f) => /\.(tsx?|mts|css|html|json)$/.test(f))
+  const files = [...walk("src"), ...walk("netlify"), ...walk("tests"), ...walk("scripts"), "index.html", "package.json", "tsconfig.json", "vite.config.ts"].filter((f) => /\.(tsx?|mts|css|html|json|js|py)$/.test(f))
   assert.ok(files.length > 70)
   const changes = files.map((path) => ({ path, content: readFileSync(path, "utf8") }))
   // Fixtures in the tests hold broken code and imports on purpose, so only their syntax counts.

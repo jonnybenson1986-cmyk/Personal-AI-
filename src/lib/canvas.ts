@@ -5,6 +5,8 @@ export interface CanvasDoc {
   title: string
   lang: string
   code: string
+  /** Opened to be run, rather than just looked at. */
+  run?: boolean
 }
 
 /** The code or page open in the side canvas, if any. */

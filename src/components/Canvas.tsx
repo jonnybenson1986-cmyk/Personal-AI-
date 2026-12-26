@@ -1,8 +1,10 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { canvas, download, setCanvas, standalonePage, watchedDocument } from "../lib/canvas"
-import { canPreview, fileExtension } from "../lib/markdown"
+import { canPreview, canRun, fileExtension } from "../lib/markdown"
+import { languageFor } from "../lib/proof"
 import { activeConversation, isStreaming, send } from "../lib/store"
 import { view } from "../lib/view"
+import { RunPanel } from "./RunPanel"
 import { IconCopy, IconDownload, IconExternal, IconSparkle, IconX } from "./icons"
 
 /** Side panel that runs HTML/SVG from a reply in a sandboxed frame, or shows the code. */
@@ -11,6 +13,8 @@ export function Canvas() {
   const [errors, setErrors] = createSignal<string[]>([])
   const doc = () => canvas()!
   const previewable = () => canPreview(doc().lang, doc().code)
+  /** Code that's run rather than shown as a page. */
+  const program = () => (doc().run && canRun(doc().lang) ? { language: languageFor(doc().lang)!, code: doc().code } : undefined)
   const filename = () => `${doc().title.split("/").pop()!.replace(/\.\w+$/, "").replace(/[^\w-]+/g, "-").toLowerCase() || "code"}.${fileExtension(doc().lang)}`
   let frame: HTMLIFrameElement | undefined
 
@@ -23,9 +27,21 @@ export function Canvas() {
   }
   onMount(() => addEventListener("message", listen))
   onCleanup(() => removeEventListener("message", listen))
-  createEffect(on(canvas, () => setErrors([])))
+  createEffect(
+    on(canvas, () => {
+      setErrors([])
+      setTab("preview")
+    }),
+  )
 
   const canFix = () => (view() === "chat" && !!activeConversation() && !isStreaming(activeConversation()!.id)) || view() === "code"
+  async function fixProgram(told: string) {
+    const { title, code, lang } = doc()
+    if (view() === "code") {
+      const { askAI } = await import("../lib/codeai")
+      void askAI(`Running ${title} gives this:\n${told}\n\nFind the cause and fix it.`)
+    } else send(`I ran this program, and it doesn't work:\n\n${told}\n\nFind the cause, fix it, and give the complete corrected program.\n\n\`\`\`${lang}\n${code}\n\`\`\``, [])
+  }
   /** Sends the page's errors back to whichever AI is on screen. */
   async function fix() {
     const list = errors().map((e) => `- ${e}`).join("\n")
@@ -47,7 +63,12 @@ export function Canvas() {
                 Preview
               </button>
             </Show>
-            <button class={tab() === "code" || !previewable() ? "on" : ""} onClick={() => setTab("code")}>
+            <Show when={program()}>
+              <button class={tab() === "preview" ? "on" : ""} onClick={() => setTab("preview")}>
+                Run
+              </button>
+            </Show>
+            <button class={tab() === "code" || !(previewable() || program()) ? "on" : ""} onClick={() => setTab("code")}>
               Code
             </button>
           </div>
@@ -89,6 +110,10 @@ export function Canvas() {
             </Show>
           </div>
         </Show>
+        <Show when={program() && tab() === "preview"}>
+          <RunPanel program={program()!} onFix={canFix() ? (told) => void fixProgram(told) : undefined} />
+        </Show>
+        <Show when={!(program() && tab() === "preview")}>
         <Show
           when={previewable() && tab() === "preview"}
           fallback={
@@ -99,6 +124,7 @@ export function Canvas() {
         >
           {/* No allow-same-origin: the page can run scripts but can't touch this app or its storage. */}
           <iframe ref={frame} class="canvas-frame" title="Preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" srcdoc={watchedDocument(doc())} />
+        </Show>
         </Show>
       </aside>
     </Show>
