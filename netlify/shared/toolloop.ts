@@ -29,7 +29,16 @@ export interface ToolResult {
   text: string
   /** What the user is shown: "Read example.com". */
   did?: string
-  source?: { title: string; url: string }
+  source?: Source
+  /** Several at once, from a search. */
+  sources?: Source[]
+}
+
+export interface Source {
+  title: string
+  url: string
+  /** Only turned up in a search: it counts if the answer uses it (see usedSources). */
+  found?: boolean
 }
 
 /** A failure from the AI provider, with its HTTP status when there was one. */
@@ -52,6 +61,17 @@ export const TOOL_RESULT_CHARS = 20_000
 // The two tools that work anywhere, with nothing from the user's device.
 
 export const READ_WEB_PAGE = toolSpec("read_web_page", "Opens a public web page and returns its text and links. Use it for a page the user names, or one whose address you've seen in something you read: it doesn't open made-up addresses. It can't search or sign in.", { url: { type: "string", description: "The page's full https address" } }, ["url"])
+
+export const WEB_SEARCH = toolSpec(
+  "web_search",
+  "Searches the web and returns the best pages, with what they say and their addresses. Use it for anything current, technical documentation, products, people, or a fact you're not sure of. Open the best result with read_web_page when its extract isn't enough.",
+  {
+    query: { type: "string", description: "What to look for, as you'd type it into a search engine" },
+    news: { type: "boolean", description: "Only news stories" },
+    since: { type: "string", enum: ["day", "week", "month", "year"], description: "Only pages from this recently" },
+  },
+  ["query"],
+)
 
 export const CALCULATE = toolSpec(
   "calculate",
@@ -104,7 +124,7 @@ export interface LoopTarget {
   doing?: string[]
   /** What's been done so far: "Read example.com". */
   activity?: string[]
-  sources?: { title: string; url: string }[]
+  sources?: Source[]
   /** Goes up when the text is started again, so whoever is showing it knows to clear it. */
   rev?: number
 }
@@ -315,7 +335,18 @@ export async function toolLoop<T extends LoopTarget>(messages: unknown[], into: 
 /** Shows what a tool did, and keeps where it came from. */
 export function note(into: LoopTarget, r: ToolResult) {
   if (r.did && into.activity?.at(-1) !== r.did) (into.activity ??= []).push(r.did)
-  if (r.source && !into.sources?.some((s) => s.url === r.source!.url)) (into.sources ??= []).push(r.source)
+  for (const s of [...(r.source ? [r.source] : []), ...(r.sources ?? [])]) {
+    const known = into.sources?.find((x) => x.url === s.url)
+    if (!known) (into.sources ??= []).push({ ...s })
+    // Turned up in a search, then opened.
+    else if (!s.found) delete known.found
+  }
+}
+
+/** The pages to list under an answer: the ones it opened or links to, or else the best few it found. */
+export function usedSources(sources: Source[], answer: string): Source[] {
+  const used = sources.filter((s) => !s.found || answer.includes(s.url.replace(/\/$/, "")))
+  return used.length ? used : sources.slice(0, 3)
 }
 
 const size = (messages: unknown[]) => messages.reduce((n: number, m) => n + JSON.stringify(m).length, 0)

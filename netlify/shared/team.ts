@@ -84,7 +84,7 @@ export function workingRules(members: TeamMember[], index: number, tools = false
 - Before you start, work out what a good result looks like and what it depends on. Do every part of the task, not just the interesting one.
 ${
   tools
-    ? "- You have a few tools for looking things up and for exact sums. Use them when the task depends on a page or file you haven't seen, not for things you already know. You can't search the web or run commands. Finish with your report, not a tool call."
+    ? "- You have a few tools for looking things up and for exact sums. Use them when the task depends on something you haven't seen or that changes, such as a page, a file, prices or versions, not for things you already know. If web_search isn't among them, you can't search the web. You can't run commands. Finish with your report, not a tool call."
     : "- You can't browse the web, run commands or open files yourself here. Work from the task, any files, web pages or search results included with it, and your expertise."
 }
 - If something essential is missing, say what it is, make a sensible assumption, say that you made it, and carry on.

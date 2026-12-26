@@ -5,7 +5,7 @@ import type { Effort } from "../../netlify/shared/caller.ts"
 import type { Handover } from "../../netlify/shared/chat.ts"
 import type { TeamStep } from "../../netlify/shared/orchestrate.ts"
 import type { Team } from "../../netlify/shared/team.ts"
-import type { ToolSpec } from "../../netlify/shared/toolloop.ts"
+import type { Source, ToolSpec } from "../../netlify/shared/toolloop.ts"
 import type { StreamEvents, StreamResult } from "./types"
 
 /** A failed job, with the upstream HTTP status when there was one. */
@@ -77,7 +77,7 @@ interface Progress {
   rev?: number
   doing?: string[]
   activity?: string[]
-  sources?: { title: string; url: string }[]
+  sources?: Source[]
   checking?: boolean
   handover?: Handover
 }

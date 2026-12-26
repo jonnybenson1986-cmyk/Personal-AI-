@@ -6,7 +6,8 @@
 // Every loop here has a limit: free models are slow and rationed, and some never stop asking.
 import { checkMessages, fitText, PLAN_SHAPE, planMessages, planText, readVerdict, type StepKind, type Team, teamMessages, teamSteps, VERDICT_SHAPE, verdictText } from "./team.ts"
 import { readyJson } from "./json.ts"
-import { CALCULATE, calculateTool, filePart, ModelError, READ_WEB_PAGE, readPageTool, type ToolCall, toolLoop, type ToolResult, type Shape, type ToolSpec, toolSpec } from "./toolloop.ts"
+import { type Found, type SearchAsk, searchTool } from "./search.ts"
+import { CALCULATE, calculateTool, filePart, ModelError, READ_WEB_PAGE, readPageTool, type ToolCall, toolLoop, WEB_SEARCH, type ToolResult, type Shape, type ToolSpec, toolSpec } from "./toolloop.ts"
 
 export { ModelError, type ToolCall, type ToolSpec } from "./toolloop.ts"
 export { loopStart } from "./stream.ts"
@@ -32,6 +33,8 @@ export interface TeamDeps {
   call(messages: unknown[], into: TeamStep, tools?: ToolSpec[], mayCall?: boolean | string, shape?: Shape): Promise<{ toolCalls: ToolCall[]; reasoning?: unknown[] }>
   /** A web page as text. Without it, agents aren't offered the page reader. */
   readPage?(url: string): Promise<string>
+  /** Searches the web. Without it, agents aren't offered that either. */
+  search?(ask: SearchAsk): Promise<Found[]>
   /** Something changed that's worth saving straight away. */
   changed(): Promise<void> | void
   /** An agent asked for this to be kept for later tasks. */
@@ -49,9 +52,10 @@ const VERDICT_SHAPE_LOOSE: Shape = { name: "verdict", schema: { type: "object", 
 /** Provider answers that no other step could get past either. */
 const HOPELESS = new Set([401, 402, 403])
 
-export function toolsFor(team: Team, deps: Pick<TeamDeps, "readPage" | "remember">): ToolSpec[] {
+export function toolsFor(team: Team, deps: Pick<TeamDeps, "readPage" | "remember" | "search">): ToolSpec[] {
   if (!team.tools) return []
   return [
+    ...(deps.search ? [WEB_SEARCH] : []),
     ...(deps.readPage ? [READ_WEB_PAGE] : []),
     CALCULATE,
     ...(team.files?.length
@@ -70,6 +74,7 @@ export function toolsFor(team: Team, deps: Pick<TeamDeps, "readPage" | "remember
 async function useTool(call: ToolCall, args: Record<string, unknown>, team: Team, deps: TeamDeps, notes: string[]): Promise<ToolResult> {
   if (call.name === "read_web_page" && deps.readPage) return readPageTool(String(args.url), deps.readPage)
   if (call.name === "calculate") return calculateTool(String(args.expression))
+  if (call.name === "web_search" && deps.search) return searchTool(args, deps.search).catch((e: unknown) => ({ text: `Error: ${e instanceof Error ? e.message : "the search didn't work."} Carry on without it, and say what you couldn't check.` }))
   if (call.name === "list_files") return { text: (team.files ?? []).map((f) => `${f.path} (${f.text.length} characters)`).join("\n") || "There are no files." }
   if (call.name === "read_file") {
     const path = String(args.path)

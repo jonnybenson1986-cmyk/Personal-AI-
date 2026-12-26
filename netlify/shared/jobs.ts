@@ -14,6 +14,7 @@ import { purgeLimits } from "./limit.ts"
 import { type Effort, EFFORTS, MAX_MODELS, modelCaller, modelParams } from "./caller.ts"
 import { type ChatTarget, type Handover, runChat } from "./chat.ts"
 import { charBudget, newSteps, runTeam, type TeamStep } from "./orchestrate.ts"
+import { type Found, type SearchAsk, searchTool } from "./search.ts"
 import { calculateTool, ModelError, pageText, readPageTool, type ToolSpec } from "./toolloop.ts"
 import { paidUnlocked } from "./passcode.ts"
 import { readTeam, type Team } from "./team.ts"
@@ -235,8 +236,11 @@ export async function purgeOld(store: JobStore, now = Date.now()) {
   }
 }
 
+/** Searches the web, when the site has a key for that. Throws when it can't just now. */
+export type Search = (ask: SearchAsk, owner: boolean) => Promise<Found[]>
+
 /** Runs a job to the end. Called by the background function; never throws (a throw would retry it). */
-export async function runJob(id: string, secrets: JobSecrets, deps: { store: JobStore; env: (name: string) => string | undefined; openrouterOrigin?: string; siteUrl?: string }) {
+export async function runJob(id: string, secrets: JobSecrets, deps: { store: JobStore; env: (name: string) => string | undefined; openrouterOrigin?: string; siteUrl?: string; search?: Search }) {
   const { store } = deps
   if (!validJobId(id)) return
   const input = (await store.get(`input/${id}`)) as JobInput | null
@@ -302,11 +306,13 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
         return pageText(page)
       }
     : undefined
+  const owner = paidUnlocked(secrets.sitePass, deps.env)
+  const search = deps.search && ((ask: SearchAsk) => deps.search!(ask, owner))
   try {
     if (input.team) {
       const steps = newSteps(input.team)
       job.steps = steps
-      await runTeam(input.team, steps, { call, changed, remember: (note) => void (job.memory ??= []).push(note), readPage })
+      await runTeam(input.team, steps, { call, changed, remember: (note) => void (job.memory ??= []).push(note), readPage, search })
     } else {
       job.handover = await runChat({ messages: input.messages, tools: input.tools, check: input.check, long: input.long, first: input.first, budget: charBudget(input.context) }, job, {
         call,
@@ -314,6 +320,8 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
         use: async (c, args) => {
           if (c.name === "calculate") return calculateTool(String(args.expression))
           if (c.name === "read_web_page" && readPage) return readPageTool(String(args.url), readPage)
+          // Without a key, or when it's used up, the app looks in free public sources instead.
+          if (c.name === "web_search" && search) return searchTool(args, search).catch(() => undefined)
           return undefined
         },
       })

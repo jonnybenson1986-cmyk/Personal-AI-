@@ -1,7 +1,7 @@
 // The tools Chat offers the model, and which ones suit a message. Reading a page and
 // calculating work anywhere (toolloop.ts); the rest run on this device (toolrun.ts), so files,
 // repos and past chats stay here until the model asks for a particular one. Pure, unit tested.
-import { CALCULATE, READ_WEB_PAGE, type ToolSpec, toolSpec } from "../../netlify/shared/toolloop.ts"
+import { CALCULATE, READ_WEB_PAGE, type ToolSpec, toolSpec, WEB_SEARCH } from "../../netlify/shared/toolloop.ts"
 import type { Conversation } from "./types"
 
 const text = (description: string) => ({ type: "string" as const, description })
@@ -9,6 +9,7 @@ const text = (description: string) => ({ type: "string" as const, description })
 const DEVICE: Record<string, ToolSpec> = Object.fromEntries(
   [
     toolSpec("search_wikipedia", "Searches Wikipedia and returns the opening of the best few articles, with their addresses. For checking facts.", { query: text("What to look up, in a few words") }, ["query"]),
+    toolSpec("check_package", "The latest version of a software package, straight from its registry. Check before you name a version or write an install command.", { name: text("The package's exact name, e.g. react or @netlify/blobs"), registry: { type: "string", enum: ["npm", "pypi"] } }, ["name", "registry"]),
     toolSpec("convert_currency", "Converts money at the latest daily rate from central banks, and gives the rate and its date.", { amount: { type: "number" }, from: text("Three-letter code, e.g. GBP"), to: text("Three-letter code, e.g. USD") }, ["amount", "from", "to"]),
     toolSpec("get_weather", "The weather now and for the next few days somewhere.", { place: text("Town or city, with the country if it could be mistaken") }, ["place"]),
     toolSpec("search_past_chats", "Searches the user's other conversations in this app and returns what was said.", { query: text("Words likely to have been used") }, ["query"]),
@@ -33,6 +34,10 @@ export interface ToolSetting {
   /** Some attached files were cut to fit. */
   cut: boolean
   otherChats: boolean
+  /** OpenRouter's own search is on, so ours would only repeat it. */
+  paidSearch?: boolean
+  /** The question is about software. */
+  coding?: boolean
   /** Two models are answering side by side: neither should save things, or it'd happen twice. */
   comparing: boolean
 }
@@ -42,8 +47,10 @@ export function toolNames(s: ToolSetting): string[] {
   if (s.smallTalk || !s.lookups) return s.cut ? ["read_attachment"] : []
   return [
     "calculate",
+    ...(s.paidSearch ? [] : ["web_search"]),
     "read_web_page",
     "search_wikipedia",
+    ...(s.coding ? ["check_package"] : []),
     "convert_currency",
     "get_weather",
     ...(s.memory && s.otherChats ? ["search_past_chats"] : []),
@@ -55,7 +62,7 @@ export function toolNames(s: ToolSetting): string[] {
   ]
 }
 
-export const toolSpecs = (names: string[]): ToolSpec[] => names.flatMap((n) => (n === "calculate" ? CALCULATE : n === "read_web_page" ? READ_WEB_PAGE : (DEVICE[n] ?? [])))
+export const toolSpecs = (names: string[]): ToolSpec[] => names.flatMap((n) => (n === "calculate" ? CALCULATE : n === "read_web_page" ? READ_WEB_PAGE : n === "web_search" ? WEB_SEARCH : (DEVICE[n] ?? [])))
 
 const COMMON = new Set("the and for are was were you your with that this from have has what when where which about would could should there their they them then than into just like some more also been will can did does how why who our out not but all any".split(" "))
 const words = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w))

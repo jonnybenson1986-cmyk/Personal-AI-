@@ -12,7 +12,7 @@ interface Message {
 }
 
 /** Tools that bring in text somebody else may have written. */
-const READERS = new Set(["read_web_page", "search_wikipedia", "read_file", "read_repo_file", "read_attachment"])
+const READERS = new Set(["read_web_page", "web_search", "check_package", "search_wikipedia", "read_file", "read_repo_file", "read_attachment"])
 
 /** Parts of a message that carry text from elsewhere. */
 const FROM_OUTSIDE = /<(file|page|report|earlier_work)\b/

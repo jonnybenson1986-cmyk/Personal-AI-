@@ -1,3 +1,4 @@
+import type { Source } from "../../netlify/shared/toolloop.ts"
 import type { Specialist } from "./specialists"
 
 export interface ModelRef {
@@ -61,7 +62,7 @@ export interface Reply {
   /** What the assistant did on the way: "Read example.com", "Calculated". */
   activity?: string[]
   /** Pages the answer drew on. */
-  sources?: { title: string; url: string }[]
+  sources?: Source[]
   /** The answer is written and being looked over. */
   checking?: boolean
   /** Set once this reply's file changes were pushed to GitHub. */
@@ -75,7 +76,7 @@ export interface ReplyProgress {
   trail: unknown[]
   /** Steps shown from before the part being worked on. */
   activity: string[]
-  sources: { title: string; url: string }[]
+  sources: Source[]
   /** Lookups asked for but not made yet. */
   handover?: { calls: { id: string; name: string; args: string }[]; messages: unknown[] }
 }
@@ -182,7 +183,7 @@ export interface StreamEvents {
 export interface Steps {
   doing?: string[]
   activity?: string[]
-  sources?: { title: string; url: string }[]
+  sources?: Source[]
   checking?: boolean
 }
 

@@ -8,10 +8,12 @@ import { DEFAULT_SELECTION } from "./models"
 import { systemPrompt } from "./prompt"
 import { canUseTools, chooseModels, errorMessage, isAbort, listReady, paidModels, reply as ask, resumeChat, streamChat, windowOf } from "./providers"
 import { specialistFor } from "./roster"
-import { triage } from "./router"
+import { siteSearch } from "./route"
+import { aboutCode, mustSearch, triage } from "./router"
 import { hasImages, linksToRead, pageSource } from "./routing"
 import { readPage } from "./web"
 import type { Effort } from "../../netlify/shared/caller.ts"
+import { usedSources } from "../../netlify/shared/toolloop.ts"
 import type { Specialist } from "./specialists"
 import type { Attachment, Conversation, ModelRef, RepoTarget, Reply, Route, Settings, StreamEvents, Turn } from "./types"
 
@@ -409,8 +411,10 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
   if (expert && !saved.specialist) update((r) => (r.specialist = expert.who))
   const tools = saved.route?.tools ??
     (canUseTools(model)
-      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, comparing })
+      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding: aboutCode(current.text) || current.tool === "code" || !!snapshot.repo, comparing })
       : [])
+  // What it remembers about today's world may be wrong, unless the user gave it the page or file to go by.
+  const first = saved.route ? saved.route.first : tools.includes("web_search") && !current.attachments.length && mustSearch(current.text) ? "web_search" : undefined
   const search = saved.route?.search ?? (!!settings.search && paidModels(settings) && !judged.smallTalk)
   const system = systemPrompt({
     now: new Date(),
@@ -429,7 +433,7 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
   })
   const { messages } = fitMessages(system, history, current, model, budget, snapshot.summary)
   const choice = chooseModels(model, level, { tools: tools.length > 0, vision: hasImages(messages), tokens: messages.reduce((n, m) => n + estimateTokens(m), 0) })
-  const route: Route = saved.route ?? { level, models: choice.models, effort: choice.effort, tools, search, check: level === "deep" && !comparing }
+  const route: Route = saved.route ?? { level, models: choice.models, effort: choice.effort, tools, search, first, check: level === "deep" && !comparing }
   update((r) => (r.route = route))
 
   const result = await ask({
@@ -450,7 +454,7 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
         void save(convId)
       },
     },
-    context: { conversationId: convId, chats: conversations, attachments: current.attachments, repo: snapshot.repo, githubToken: settings.githubToken, signal },
+    context: { conversationId: convId, chats: conversations, attachments: current.attachments, repo: snapshot.repo, githubToken: settings.githubToken, siteSearch: siteSearch(), sitePass: settings.sitePass, signal },
     progress: saved.progress,
     keep: (progress) => {
       update((r) => {
@@ -461,6 +465,8 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
     },
     resume,
   })
+  // Of everything a search turned up, only what the answer used is worth listing.
+  update((r) => r.sources && (r.sources = usedSources(r.sources, r.text)))
   const older = condensed ? undefined : "Older messages were left out to fit this model's memory."
   const links = unread.length ? `Couldn't read ${unread.join(", ")}, so it was answered without ${unread.length === 1 ? "that page" : "those pages"}.` : undefined
   return { notice: [links, older, choice.notice, result.notice].filter(Boolean).join(" ") || undefined }

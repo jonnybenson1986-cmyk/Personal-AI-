@@ -380,13 +380,13 @@ export async function serverStatus(sitePass?: string) {
   try {
     const res = await fetch("/api/status", { headers: sitePass ? { "x-site-pass": sitePass } : {} })
     if (res.ok) {
-      const body = (await res.json()) as { serverKey?: boolean; passcode?: boolean; paidUnlocked?: boolean }
-      return { serverKey: !!body.serverKey, passcode: !!body.passcode, paidUnlocked: body.paidUnlocked === true, known: true }
+      const body = (await res.json()) as { serverKey?: boolean; passcode?: boolean; paidUnlocked?: boolean; search?: boolean }
+      return { serverKey: !!body.serverKey, passcode: !!body.passcode, paidUnlocked: body.paidUnlocked === true, search: body.search === true, known: true }
     }
   } catch {
     // Offline: only keys entered in the app count.
   }
-  return { serverKey: false, passcode: false, paidUnlocked: false, known: false }
+  return { serverKey: false, passcode: false, paidUnlocked: false, search: false, known: false }
 }
 
 /** Swaps the owner's passcode for this device's pass; throws with the server's reason. */

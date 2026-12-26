@@ -5,7 +5,7 @@ import { fitMessages, shareRoom, summaryRequest } from "../src/lib/history.ts"
 import { type Note, notesFor } from "../src/lib/memory.ts"
 import { AUTO_MODEL, benchmark, BEST_MODEL, filterOpenRouterModels, type OpenRouterModel, uptimeOf } from "../src/lib/models.ts"
 import { type PromptContext, systemPrompt, whenLine } from "../src/lib/prompt.ts"
-import { effortFor, pickModels, triage } from "../src/lib/router.ts"
+import { aboutCode, effortFor, mustSearch, pickModels, triage } from "../src/lib/router.ts"
 import type { Conversation, ModelInfo, Turn } from "../src/lib/types.ts"
 
 // ---- how hard a message is
@@ -42,6 +42,41 @@ test("small talk, everyday questions and hard ones are told apart", () => {
   level("hi ".repeat(20_000) + "x")
   level("thanks ".repeat(11) + "!")
   assert.ok(Date.now() - t < 500)
+})
+
+test("what changes has to be looked up; what doesn't, or has a tool of its own, needn't be", () => {
+  for (const text of [
+    "What's the latest version of React?",
+    "news about Netlify",
+    "Who is the current prime minister of Australia?",
+    "how much does an iPhone 17 cost",
+    "is Netlify down right now",
+    "Integrate the Resend API in Next.js",
+    "how do I use the Tavily API",
+    "write code that takes payments with the Stripe SDK",
+    "who won the election in 2026",
+    "search the web for lamp repair near Warrnambool",
+    "upgrade from Vite 6 to Vite 8",
+    "what's the price of gold",
+  ])
+    assert.equal(mustSearch(text), true, text)
+  for (const text of [
+    "hello",
+    "What's today's date?",
+    "how many days until Christmas",
+    "How many US dollars is 250 British pounds worth at the latest exchange rate?",
+    "what's the weather in Leeds today",
+    "tell me about the origins of the LDS church",
+    "write a haiku about rain",
+    "explain recursion",
+    "what should I cook tonight",
+    "my current job is boring",
+    "write a python function that reverses a list",
+    "how much is 15% of 200",
+    "make a calendar for 2027",
+  ])
+    assert.equal(mustSearch(text), false, text)
+  assert.ok(aboutCode("write a python script") && aboutCode("build me a website") && !aboutCode("write a poem about the sea"))
 })
 
 // ---- which model answers
@@ -158,7 +193,7 @@ test("it's told the date where the user is, and only about tools it has", () => 
   assert.match(systemPrompt(context({ search: true })), /- web search:/)
   assert.doesNotMatch(systemPrompt(context({ tools: [] })), /# Tools/)
   // Every tool there is has a line saying when to use it.
-  const all = toolNames({ smallTalk: false, lookups: true, memory: true, cowork: true, repo: true, cut: true, otherChats: true, comparing: false })
+  const all = toolNames({ smallTalk: false, lookups: true, memory: true, cowork: true, repo: true, cut: true, otherChats: true, coding: true, comparing: false })
   const full = systemPrompt(context({ tools: all }))
   for (const name of all) assert.ok(full.includes(name), name)
 })

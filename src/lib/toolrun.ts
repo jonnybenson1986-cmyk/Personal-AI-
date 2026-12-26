@@ -5,6 +5,7 @@ import { calculateTool, filePart, pageText, readPageTool, type ToolCall, type To
 import { excerpt, searchChats } from "./chattools.ts"
 import { decodeText, isImage } from "./history.ts"
 import type { Attachment, Conversation, RepoTarget } from "./types"
+import { checkPackage, searchFromHere } from "./websearch.ts"
 
 export interface ToolContext {
   conversationId: string
@@ -12,6 +13,9 @@ export interface ToolContext {
   attachments: Attachment[]
   repo?: RepoTarget
   githubToken: string
+  /** Whether the site can search the whole web, and this device's pass if it's the owner's. */
+  siteSearch?: boolean
+  sitePass?: string
   signal: AbortSignal
 }
 
@@ -129,6 +133,10 @@ async function run(name: string, a: Record<string, unknown>, c: ToolContext): Pr
       return calculateTool(s("expression"))
     case "read_web_page":
       return readPageTool(s("url"), (url) => readPage(url, c.signal))
+    case "web_search":
+      return searchFromHere(a, { site: !!c.siteSearch, sitePass: c.sitePass, get: getJson, signal: c.signal })
+    case "check_package":
+      return checkPackage(s("name"), s("registry"), getJson, c.signal)
     case "search_wikipedia":
       return wikipedia(s("query"), c.signal)
     case "convert_currency":

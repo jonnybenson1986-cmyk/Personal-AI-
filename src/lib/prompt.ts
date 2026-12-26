@@ -55,9 +55,11 @@ const FORMAT = `# Format
 
 /** What each tool is for, beyond its own description: when to reach for it, and when not to. */
 const GUIDES: [string, string][] = [
+  ["web_search", "web_search: for anything current (news, prices, releases, who holds a job), technical documentation, products, and facts you aren't sure of. Search before you answer those, even if you think you know. Open the best result with read_web_page when its extract isn't enough. Link the pages you used where you use them: [page title](address)."],
   ["calculate", "calculate: for any sum that isn't trivial, any percentage, and days between dates. Don't do these in your head."],
   ["search_wikipedia", "search_wikipedia: to check facts about people, places, events, science and history before stating them."],
   ["read_web_page", "read_web_page: to open a page they name, or one linked in something you've read. It won't open an address you make up."],
+  ["check_package", "check_package: before you name a package's version or write an install command."],
   ["convert_currency", "convert_currency and get_weather: for live rates and forecasts. Give the date of what you quote."],
   ["search_past_chats", "search_past_chats: when they mention something from another conversation."],
   ["remember", "remember: when they tell you something lasting about themselves, their work or how they like things done. Don't keep secrets, passwords or passing details."],

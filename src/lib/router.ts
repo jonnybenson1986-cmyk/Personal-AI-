@@ -53,6 +53,24 @@ export function triage(m: Message): { level: Level; smallTalk: boolean } {
   return { level: score >= 3 ? "deep" : "normal", smallTalk: false }
 }
 
+/** Asking outright for a search. */
+const LOOK = /\b(search|google|look (it |this |that |them )?up|find (out )?online|on the (web|internet)|browse)\b/i
+/** Things that change, so what a model remembers may be wrong by now. */
+const CURRENT =
+  /\b(latest|newest|most recent|breaking|up[- ]to[- ]date|upcoming)\b|\bnews\b|\b(who|what|which)('s| is| are)? the (current|new)\b|\b(happen(ed|ing)|announced|released|score|won|playing|open|down|going on)\b.*\b(today|tonight|yesterday|this (week|month|year)|right now|recently)\b|\bhow much (does|do|is|are) .*\b(cost|worth|going for)\b|\b(current )?price of\b|\brelease date\b|\b(who|what|when|which|did|has|is|are|was|were)\b.*\b202[6-9]\b/i
+/** Software whose details move on: its APIs, versions and docs. */
+const SOFTWARE =
+  /\b(use|using|integrat\w+|connect(ing)?( to)?|call(ing)?|with|through|via|from) (the |a |an )?[\w.@/-]+( [\w.@/-]+)? (api|sdk)\b|\b(api|sdk) (docs|documentation|reference)\b|\b(npm|pnpm|yarn|pip) (install|add)\b|\b(what|which|latest|current) version\b|\bversion of\b|\b(deprecated|breaking changes?|changelog)\b|\b(migrat\w+|upgrad\w+) (to|from)\b/i
+/** Ones with tools of their own, or that need nothing from outside. */
+const ELSEWHERE = /\b(weather|forecast|temperature|exchange rate|convert|in (usd|gbp|eur|aud|dollars|pounds|euros)|days? (until|till|between|since)|what('s| is) (the )?(date|time|day))\b/i
+
+/** Whether an answer from memory could well be out of date, so it has to be looked up first. */
+export const mustSearch = (text: string) => LOOK.test(text) || (!ELSEWHERE.test(text) && (CURRENT.test(text) || SOFTWARE.test(text)))
+
+/** Whether a message is about writing or running software. */
+export const aboutCode = (text: string) =>
+  /```|\b(code|coding|program(ming)?|script|function|class|api|sdk|library|framework|package|npm|pip|javascript|typescript|python|java|rust|golang|php|ruby|swift|kotlin|sql|css|html|react|vue|svelte|angular|node(\.?js)?|django|flask|website|web ?(app|page|site)|app|game|bug|debug|compile|deploy|algorithm|regex|json|csv|excel|spreadsheet|chart|plot|graph|dataset|simulat\w+)\b/i.test(text)
+
 export interface Needs {
   /** Must be able to use tools. */
   tools?: boolean

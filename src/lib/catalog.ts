@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 import { DEFAULT_MODELS, rememberWindows } from "./models"
 import { checkOwnKey, type Credentials, listModels, ownOpenRouterKey, serverStatus } from "./providers"
-import { setSiteOpenRouter, setSitePasscode } from "./route"
+import { setSiteOpenRouter, setSitePasscode, setSiteSearch } from "./route"
 import { settings, updateSettings } from "./store"
 import type { ModelInfo } from "./types"
 
@@ -15,6 +15,7 @@ export async function refreshStatus(credentials: Credentials) {
   const [server] = await Promise.all([serverStatus(credentials.sitePass), refreshCatalog(credentials), checkOwnKey(credentials)])
   setSiteOpenRouter(server.serverKey)
   setSitePasscode(server.passcode)
+  setSiteSearch(server.search)
   if (credentials.sitePass && server.known && !server.paidUnlocked) {
     // The passcode or key changed on Netlify (or the pass expired): back to free models.
     updateSettings({ sitePass: undefined })

@@ -1,4 +1,5 @@
-// Fetches a web page for the AI to read and boils it down to plain text.
+// Fetches a web page for the AI to read and boils it down to Markdown.
+import { decode, toMarkdown } from "./markdown.ts"
 
 const MAX_BYTES = 3_000_000
 const MAX_CHARS = 60_000
@@ -35,36 +36,26 @@ export function allowedUrl(input: string | null): URL | undefined {
   return url
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“" }
+/** The part of a page that's about its subject. */
+const mainPart = (html: string) => html.match(/<(article|main)[\s>][\s\S]*<\/\1>/i)?.[0] ?? html.match(/<body[\s\S]*<\/body>/i)?.[0] ?? html
 
-function decode(text: string) {
-  return text
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&([a-z]+);/gi, (m, name) => ENTITIES[name.toLowerCase()] ?? m)
-}
-
-/** HTML to readable text: drops scripts, styles and navigation, keeps paragraph breaks. */
-export function htmlToText(html: string) {
+/** A page's title and what it says, as Markdown: without menus, scripts and styling, and with code kept as written. */
+export function pageToMarkdown(html: string, base?: URL) {
   const title = decode(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim()
-  const main = html.match(/<(article|main)[\s>][\s\S]*<\/\1>/i)?.[0] ?? html.match(/<body[\s\S]*<\/body>/i)?.[0] ?? html
-  const text = decode(
-    main
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<(script|style|noscript|svg|template|iframe|nav|footer|header|form|aside)[\s>][\s\S]*?<\/\1>/gi, " ")
-      .replace(/<\/?(b|i|em|strong|span|a|code|small|sup|sub|mark|u|s|abbr|time|label)\b[^>]*>/gi, "")
-      .replace(/<(br|hr)\b[^>]*>/gi, "\n")
-      .replace(/<\/?(p|div|section|article|main|li|ul|ol|h[1-6]|tr|table|blockquote|pre|figure|dd|dt)\b[^>]*>/gi, "\n")
-      .replace(/<[^>]+>/g, " "),
-  )
-    .replace(/[ \t\f\v\r]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-  return { title, text: text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) + "\n\n[Page cut short]" : text }
+  const part = mainPart(html)
+  let text = toMarkdown(part, base)
+  // An encyclopedia links every other word, which leaves less room for what it says. (The best are listed separately.)
+  if ((text.match(/\]\(http/g)?.length ?? 0) > MOST_INLINE_LINKS) text = toMarkdown(part, base, { links: false })
+  // Some pages put almost nothing in <main>, or everything in a part that's normally a menu.
+  if (text.length < 200 && part !== html) {
+    const whole = toMarkdown(html.match(/<body[\s\S]*<\/body>/i)?.[0] ?? html, base)
+    if (whole.length > text.length * 2) text = whole
+  }
+  return { title, text: text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}\n\n[Page cut short]` : text }
 }
 
 const MAX_LINKS = 40
+const MOST_INLINE_LINKS = 80
 
 /**
  * Where a page's links go, as full addresses, with those in the main part first. The AI may only
@@ -72,8 +63,7 @@ const MAX_LINKS = 40
  */
 export function pageLinks(html: string, base: URL) {
   const links = new Map<string, string>()
-  const main = html.match(/<(article|main)[\s>][\s\S]*<\/\1>/i)?.[0] ?? ""
-  for (const part of [main, html])
+  for (const part of [mainPart(html), html])
     // (Every repeat has a limit, so a page can't be written to make this slow.)
     for (const m of part.matchAll(/<a\b[^<>]{0,500}?\bhref\s{0,5}=\s{0,5}(?:"([^"<>]{1,1000})"|'([^'<>]{1,1000})'|([^\s"'<>]{1,1000}))[^<>]{0,1000}>([\s\S]{1,500}?)<\/a>/gi)) {
       if (links.size >= MAX_LINKS) break
@@ -122,6 +112,15 @@ function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } })
 }
 
+/** GitHub often turns readers away from its pages, but the files behind them are open to all. */
+export function githubFile(url: URL): URL | undefined {
+  if (url.hostname !== "github.com" && url.hostname !== "www.github.com") return undefined
+  const [owner, repo, kind, ref, ...path] = url.pathname.split("/").filter(Boolean)
+  if (!owner || !repo || /^(features|topics|orgs|settings|marketplace|sponsors|search)$/.test(owner)) return undefined
+  if (!kind) return new URL(`https://raw.githubusercontent.com/${owner}/${repo.replace(/\.git$/, "")}/HEAD/README.md`)
+  return kind === "blob" && ref && path.length ? new URL(`https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${path.join("/")}`) : undefined
+}
+
 export async function readPage(req: Request) {
   // Only this app's own pages may use the reader (browsers send this header).
   const site = req.headers.get("sec-fetch-site")
@@ -136,6 +135,12 @@ export async function readPage(req: Request) {
   } catch (e) {
     if (e instanceof ReaderError) return json(e.status, { error: { message: e.message } })
     return json(502, { error: { message: "Couldn't reach that site." } })
+  }
+  const file = res.ok ? undefined : githubFile(url)
+  if (file) {
+    await res.body?.cancel().catch(() => {})
+    const raw = await fetchPublic(file).catch(() => undefined)
+    if (raw?.res.ok) res = raw.res
   }
   if (!res.ok) return json(502, { error: { message: `The site returned ${res.status}.` } })
   const type = res.headers.get("content-type") ?? ""
@@ -159,7 +164,13 @@ export async function readPage(req: Request) {
     offset += c.length
   }
   const raw = new TextDecoder().decode(bytes)
-  const page = /html|xhtml/.test(type) ? { ...htmlToText(raw), links: pageLinks(raw, url) } : { title: "", text: raw.slice(0, MAX_CHARS) }
+  if (!/html|xhtml/.test(type)) {
+    if (!raw.trim()) return json(422, { error: { message: "That page has no readable text." } })
+    return json(200, { url: url.href, title: "", text: raw.slice(0, MAX_CHARS) })
+  }
+  const page = { ...pageToMarkdown(raw, url), links: [] as ReturnType<typeof pageLinks> }
+  // The text has its own links in it, so only the others (menus, mostly) are listed.
+  page.links = pageLinks(raw, url).filter((l) => !page.text.includes(l.url))
   if (!page.text) return json(422, { error: { message: "That page has no readable text (it may need JavaScript)." } })
   return json(200, { url: url.href, ...page })
 }
