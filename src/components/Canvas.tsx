@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
-import { canvas, download, setCanvas, standalonePage, watchedDocument } from "../lib/canvas"
+import { canvas, download, followLink, setCanvas, standalonePage, watchedDocument } from "../lib/canvas"
 import { canPreview, canRun, fileExtension } from "../lib/markdown"
 import { languageFor } from "../lib/proof"
 import { activeConversation, isStreaming, send } from "../lib/store"
@@ -20,7 +20,12 @@ export function Canvas() {
 
   const listen = (e: MessageEvent) => {
     // Only the previewed page itself, not anything else that can post a message here.
-    if (!frame || e.source !== frame.contentWindow || typeof e.data?.previewError !== "string") return
+    if (!frame || e.source !== frame.contentWindow) return
+    if (typeof e.data?.openPage === "string") {
+      const href = e.data.openPage.slice(0, 300)
+      return void followLink(doc(), href).then((found) => found || setErrors((list) => [...new Set([...list, `There's no page at ${href}`])].slice(0, 5)))
+    }
+    if (typeof e.data?.previewError !== "string") return
     const line = Number(e.data.line)
     const text = `${e.data.previewError.slice(0, 500)}${line > 0 ? ` (line ${line})` : ""}`
     setErrors((list) => (list.includes(text) || list.length >= 5 ? list : [...list, text]))

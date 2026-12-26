@@ -267,6 +267,8 @@ export interface ReplyRequest extends Stretch {
   resume?: { job: string; clear(): void }
   /** The answer as it stands, for its code to be tried out. */
   answer?(): string
+  /** A page of the project that this reply wrote or changed, to be tried out if the AI didn't. */
+  page?(): { language: "html"; path: string; project: string } | undefined
   /** Called with how far it's got whenever that changes, to be saved. */
   keep?(progress: ReplyProgress): void
 }
@@ -288,9 +290,9 @@ export async function reply(req: ReplyRequest): Promise<StreamResult> {
   const proved = async (): Promise<ReplyProgress | undefined> => {
     if (!req.tools?.includes("run_code") || !req.answer) return undefined
     const answer = req.answer()
-    const program = programIn(answer)
+    const program = programIn(answer) ?? req.page?.()
     // Already run by the AI, just as it is here.
-    if (!program || at.runs?.some((r) => r.ok && r.code?.trim() === program.code.trim())) return undefined
+    if (!program || at.runs?.some((r) => ("code" in program ? r.ok && r.code?.trim() === program.code.trim() : r.language === "html" && r.project === program.project))) return undefined
     steps({ doing: [`Trying out the ${program.language === "html" ? "page" : "code"}`] })
     const r = await runProgram(program, { ...req.context, now: (text) => steps({ doing: [text] }) })
     const fault = isFault(r.outcome)

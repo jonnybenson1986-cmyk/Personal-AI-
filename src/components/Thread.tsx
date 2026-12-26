@@ -7,6 +7,7 @@ import type { Specialist } from "../lib/specialists"
 import { conversations, editAndResend, isStreaming, regenerate, setSpecialist } from "../lib/store"
 import { findTool } from "../lib/tools"
 import { Markdown } from "./Markdown"
+import { ProjectCard } from "./ProjectCard"
 import { PushCard } from "./PushCard"
 import { Runs } from "./Runs"
 import { SpecialistDialog, SpecialistTag } from "./Specialist"
@@ -127,6 +128,7 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
           </ol>
         </details>
       </Show>
+      <Show when={conversations.find((c) => c.id === props.convId)}>{(conv) => <ProjectCard conv={conv()} turnId={props.turn.id} reply={r()} />}</Show>
       <PushCard reply={r()} repo={props.turn.repo} convId={props.convId} />
       <Show when={r().error}>
         <div class={r().status === "error" ? "notice error" : "notice"}>{r().error}</div>

@@ -23,6 +23,8 @@ export interface PromptContext {
   /** Notes the user or the assistant kept, newest first. */
   notes?: string[]
   repo?: string
+  /** The files of the chat's project (projectForPrompt). */
+  project?: string
   /** Attached files that were too long to include whole. */
   cut?: string[]
 }
@@ -60,7 +62,8 @@ const GUIDES: [string, string][] = [
   ["search_wikipedia", "search_wikipedia: to check facts about people, places, events, science and history before stating them."],
   ["read_web_page", "read_web_page: to open a page they name, or one linked in something you've read. It won't open an address you make up."],
   ["check_package", "check_package: before you name a package's version or write an install command."],
-  ["run_code", "run_code: test any program you write, with cases that could break it, and fix what fails before you answer. Use it too for sums over data, statistics, dates and anything with many steps, and to draw charts. Skip it for a few lines that plainly work, and for code that needs a server, a key or a device: then say it's untested. Give the finished code in your answer as well, since they don't see it otherwise."],
+  ["write_files", "write_files and edit_file: for anything with more than one file, or that they'll go on working on. Say in a line or two how it'll fit together before you write it. Write complete, working files with nothing left as a stub, then run or open the result, and fix what fails. Use read_project_file for one you haven't been shown whole. They see the files, so in the answer say what you built, how to use it and what you tested, without repeating them. A single short program can just be a code block in the answer."],
+  ["run_code", "run_code: test any program you write, with cases that could break it, and fix what fails before you answer. Use it too for sums over data, statistics, dates and anything with many steps, and to draw charts. Skip it for a few lines that plainly work, and for code that needs a server, a key or a device: then say it's untested. Unless it's in the project, give the finished code in your answer as well."],
   ["convert_currency", "convert_currency and get_weather: for live rates and forecasts. Give the date of what you quote."],
   ["search_past_chats", "search_past_chats: when they mention something from another conversation."],
   ["remember", "remember: when they tell you something lasting about themselves, their work or how they like things done. Don't keep secrets, passwords or passing details."],
@@ -96,6 +99,7 @@ export function systemPrompt(c: PromptContext): string {
     whenLine(c.now, c.timeZone, c.locale),
     c.repo ? `This chat is connected to the GitHub repository ${c.repo}.` : "",
     c.cut?.length ? `These attached files were too long to include whole, so only part of each is shown: ${c.cut.join(", ")}.${c.tools.includes("read_attachment") ? " Use read_attachment for the rest before drawing conclusions about them." : " Say so if the answer may be in the part you can't see."}` : "",
+    c.project ? `The files of the project in this chat, as they are now:\n${block("project", c.project)}` : "",
     c.notes?.length ? `What you know about them from before (use what's relevant without announcing it; what they say now comes first):\n${block("memory", c.notes.map((n) => `- ${n}`).join("\n"))}` : "",
   ].filter(Boolean)
   const theirs = c.instructions?.trim() ? `# Their instructions\nThey asked for this in every chat. It takes priority over the style rules above, though not over being truthful.\n${block("instructions", c.instructions)}` : ""

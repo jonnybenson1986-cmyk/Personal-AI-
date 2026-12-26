@@ -1,4 +1,5 @@
 import type { Source } from "../../netlify/shared/toolloop.ts"
+import type { FileEdit } from "./project"
 import type { RunRecord } from "./sandbox/report"
 import type { Specialist } from "./specialists"
 
@@ -66,6 +67,8 @@ export interface Reply {
   sources?: Source[]
   /** Code it ran, what that printed, and the files it made. */
   runs?: RunRecord[]
+  /** Files it wrote for the chat's project (project.ts). */
+  files?: FileEdit[]
   /** The answer is written and being looked over. */
   checking?: boolean
   /** Set once this reply's file changes were pushed to GitHub. */

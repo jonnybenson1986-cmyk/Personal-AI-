@@ -7,6 +7,7 @@ import { notesFor } from "./memory"
 import { DEFAULT_SELECTION } from "./models"
 import { systemPrompt } from "./prompt"
 import { canUseTools, chooseModels, errorMessage, isAbort, listReady, paidModels, reply as ask, resumeChat, streamChat, windowOf } from "./providers"
+import { apply, type FileEdit, firstPage, projectAfter, projectForPrompt, stateOf, together } from "./project"
 import { specialistFor } from "./roster"
 import { siteSearch } from "./route"
 import { aboutCode, mustSearch, triage } from "./router"
@@ -410,10 +411,14 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
       : specialistFor(current.text, "chat", { auto: settings.specialists !== false, chosen: chosen?.slug, current: pickReply(history.at(-1) ?? current, model)?.specialist?.slug }),
   ])
   if (expert && !saved.specialist) update((r) => (r.specialist = expert.who))
+  // The project as it was before this message; what this reply writes is added as it goes.
+  const project = projectAfter(history, model)
+  const hasProject = Object.keys(project).length > 0
+  const mine = () => conversations.find((c) => c.id === convId)?.turns.find((t) => t.id === turnId)?.replies.find((r) => r.id === replyId)
   const coding = aboutCode(current.text) || current.tool === "code" || !!snapshot.repo
   const tools = saved.route?.tools ??
     (canUseTools(model)
-      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding, running: coding || current.attachments.some((a) => !isImage(a)) || level === "deep", comparing })
+      ? toolNames({ smallTalk: judged.smallTalk, lookups: settings.lookups !== false, memory: around.remembers, cowork: around.files, repo: !!snapshot.repo, cut: !!cut.length, otherChats: around.otherChats, paidSearch: !!settings.search && paidModels(settings), coding, running: coding || current.attachments.some((a) => !isImage(a)) || level === "deep", project: hasProject, comparing })
       : [])
   // What it remembers about today's world may be wrong, unless the user gave it the page or file to go by.
   const first = saved.route ? saved.route.first : tools.includes("web_search") && !current.attachments.length && mustSearch(current.text) ? "web_search" : undefined
@@ -431,11 +436,12 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
     instructions: snapshot.system,
     notes: around.notes,
     repo: snapshot.repo && `${snapshot.repo.owner}/${snapshot.repo.repo}`,
+    project: tools.includes("read_project_file") ? projectForPrompt(project, Math.min(40_000, budget)) : undefined,
     cut,
   })
   const { messages } = fitMessages(system, history, current, model, budget, snapshot.summary)
   const choice = chooseModels(model, level, { tools: tools.length > 0, vision: hasImages(messages), tokens: messages.reduce((n, m) => n + estimateTokens(m), 0) })
-  const route: Route = saved.route ?? { level, models: choice.models, effort: choice.effort, tools, search, first, check: level === "deep" && !comparing, long: ((coding || !!first) && level !== "quick") || undefined }
+  const route: Route = saved.route ?? { level, models: choice.models, effort: choice.effort, tools, search, first, check: level === "deep" && !comparing, long: ((coding || hasProject || !!first) && level !== "quick") || undefined }
   update((r) => (r.route = route))
 
   const result = await ask({
@@ -456,9 +462,16 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
         void save(convId)
       },
     },
-    context: { conversationId: convId, chats: conversations, attachments: current.attachments, files: snapshot.turns.slice(0, index + 1).flatMap((t) => t.attachments), repo: snapshot.repo, githubToken: settings.githubToken, siteSearch: siteSearch(), sitePass: settings.sitePass, signal },
+    context: {
+      project: { files: () => apply(project, mine()?.files ?? []), change: (edits) => update((r) => (r.files = together(r.files ?? [], JSON.parse(JSON.stringify(edits)) as FileEdit[]))) },
+      conversationId: convId, chats: conversations, attachments: current.attachments, files: snapshot.turns.slice(0, index + 1).flatMap((t) => t.attachments), repo: snapshot.repo, githubToken: settings.githubToken, siteSearch: siteSearch(), sitePass: settings.sitePass, signal },
     progress: saved.progress,
-    answer: () => conversations.find((c) => c.id === convId)?.turns.find((t) => t.id === turnId)?.replies.find((r) => r.id === replyId)?.text ?? "",
+    answer: () => mine()?.text ?? "",
+    page: () => {
+      const files = apply(project, mine()?.files ?? [])
+      const page = firstPage(files)
+      return page && mine()?.files?.length ? { language: "html", path: page, project: stateOf(files) } : undefined
+    },
     keep: (progress) => {
       update((r) => {
         r.progress = progress

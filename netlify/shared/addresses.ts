@@ -14,8 +14,8 @@ interface Message {
 /** Tools that bring in text somebody else may have written. */
 const READERS = new Set(["read_web_page", "web_search", "check_package", "search_wikipedia", "read_file", "read_repo_file", "read_attachment"])
 
-/** Runs code, which can print what it read, or an address it put together: so it counts as outside, but not as somewhere an address can come from. */
-const RUNS = "run_code"
+/** Code's output and the project's files can carry what was read, or an address put together from it: so they count as outside, but not as somewhere an address can come from. */
+const HANDLED = new Set(["run_code", "read_project_file"])
 
 /** Parts of a message that carry text from elsewhere. */
 const FROM_OUTSIDE = /<(file|page|report|earlier_work)\b/
@@ -53,12 +53,13 @@ export function mayOpen(url: string, messages: unknown[]): boolean {
   let outside = false
   for (const m of list) {
     const text = textOf(m.content)
-    if (m.role === "user") {
+    if (m.role === "system") outside ||= text.includes("<project>")
+    else if (m.role === "user") {
       outside ||= FROM_OUTSIDE.test(text)
       given.push(text.replace(BY_A_MODEL, " "))
     } else if (m.role === "tool" && !text.startsWith("Error:")) {
       const tool = tools.get(m.tool_call_id ?? "") ?? ""
-      outside ||= READERS.has(tool) || tool === RUNS
+      outside ||= READERS.has(tool) || HANDLED.has(tool)
       if (READERS.has(tool)) given.push(text)
     }
   }

@@ -30,6 +30,8 @@ export interface RunRecord {
   ms: number
   output: string
   files?: RunFile[]
+  /** The state the chat's project was in (project.ts), when it was there to be used. */
+  project?: string
 }
 
 export interface RunFile {

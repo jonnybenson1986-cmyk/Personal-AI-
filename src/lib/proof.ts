@@ -43,4 +43,4 @@ export function isFault(o: Outcome): boolean {
 }
 
 /** Said to the model when the code in its answer turned out not to work. */
-export const fixIt = (report: string) => `The code in your answer was just run for you, and it doesn't work:\n\n${report}\n\nFind the cause and fix it. Then give your whole answer again with the corrected code, as if for the first time: don't mention this message.`
+export const fixIt = (report: string) => `The code in your answer was just run for you, and it doesn't work:\n\n${report}\n\nFind the cause and fix it (in the project's files, if that's where it is). Then give your whole answer again, with any code in it corrected, as if for the first time: don't mention this message.`

@@ -1,13 +1,14 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { type FileChange, lineStats, parseFileChanges } from "../lib/changes"
+import { type FileChange, lineStats } from "../lib/changes"
 import { branchName, currentFile, defaultBranch, parseRepo, pushFiles } from "../lib/github"
+import { editsIn } from "../lib/project"
 import { markPushed, settings, updateSettings } from "../lib/store"
 import type { Reply, RepoTarget } from "../lib/types"
 import { IconGitHub } from "./icons"
 
 /** The summary line the AI was asked to write after its files, for the commit message. */
 function suggestedMessage(text: string, files: FileChange[]) {
-  const after = text.slice(text.lastIndexOf("```") + 3)
+  const after = text.includes("```") ? text.slice(text.lastIndexOf("```") + 3) : text
   const line = after
     .split("\n")
     .map((l) => l.replace(/^[\s>*_#-]*(commit message|summary)?\s*:?\s*/i, "").replace(/[*_`]+/g, "").trim())
@@ -23,7 +24,7 @@ interface Status {
 
 /** Under a reply that contains complete files: review them and push to GitHub in one commit. */
 export function PushCard(props: { reply: Reply; repo?: RepoTarget; convId: string }) {
-  const files = createMemo(() => parseFileChanges(props.reply.text))
+  const files = createMemo(() => editsIn(props.reply).flatMap((f): FileChange[] => (f.content === undefined ? [] : [{ path: f.path, content: f.content }])))
   const [open, setOpen] = createSignal(false)
   const [repoInput, setRepoInput] = createSignal(props.repo ? `${props.repo.owner}/${props.repo.repo}` : (settings.recentRepos[0] ?? ""))
   const [message, setMessage] = createSignal("")

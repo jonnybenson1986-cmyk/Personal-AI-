@@ -2,8 +2,10 @@
 // and the user's own files, repo, notes and past chats. (Live data is fetched from here rather
 // than the site's server because those services limit each address, and servers share theirs.)
 import { calculateTool, filePart, pageText, readPageTool, type ToolCall, type ToolResult } from "../../netlify/shared/toolloop.ts"
+import { cleanPath } from "./changes.ts"
 import { excerpt, searchChats } from "./chattools.ts"
 import { decodeText, isImage } from "./history.ts"
+import { type FileEdit, type ProjectFiles, stateOf, swap, toEdits } from "./project.ts"
 import { describeRun, didRun, type Language, type Outcome, record, type RunRecord } from "./sandbox/report.ts"
 import type { Attachment, Conversation, RepoTarget } from "./types"
 import { checkPackage, searchFromHere } from "./websearch.ts"
@@ -14,6 +16,8 @@ export interface ToolContext {
   attachments: Attachment[]
   /** Everything attached anywhere in the chat, for code to work on. */
   files?: Attachment[]
+  /** The chat's project as it is now, and a way to change it. */
+  project?: { files(): ProjectFiles; change(edits: FileEdit[]): void }
   repo?: RepoTarget
   githubToken: string
   /** Whether the site can search the whole web, and this device's pass if it's the owner's. */
@@ -135,19 +139,51 @@ const nearest = (paths: string[], want: string) => {
   return paths.find((p) => p === want) ?? paths.find((p) => p.toLowerCase() === w) ?? (w ? paths.find((p) => p.toLowerCase().endsWith(`/${w}`)) : undefined)
 }
 
+/** Files as they are in the connected repo, for ones the project doesn't have yet. */
+async function fromRepo(edits: FileEdit[], files: ProjectFiles, c: ToolContext): Promise<FileEdit[]> {
+  if (!c.repo) return edits
+  const { repo, githubToken } = c
+  const { currentFile, defaultBranch } = await import("./github")
+  const ref = repo.ref ?? (await defaultBranch(repo, githubToken).catch(() => undefined))
+  if (!ref) return edits
+  return Promise.all(
+    edits.map(async (e) => {
+      const base = files[e.path] === undefined ? await currentFile(repo, e.path, ref, githubToken).catch(() => undefined) : undefined
+      return base === undefined ? e : { ...e, base }
+    }),
+  )
+}
+
+/** What the model is told once files are written: what's there now, and what's wrong with them. */
+async function afterWriting(edits: FileEdit[], c: ToolContext): Promise<string> {
+  const files = c.project!.files()
+  const written = edits.flatMap((e) => (e.content === undefined ? [] : [{ path: e.path, content: e.content }]))
+  const { checkFiles, describeProblem } = await import("./verify")
+  // With a repo connected, what an import names may be there instead.
+  const problems = checkFiles(written, { before: (p) => edits.find((e) => e.path === p)?.base, ...(c.repo ? {} : { paths: new Set(Object.keys(files)) }) })
+  const wrong = problems.filter((p) => !p.warning)
+  return [
+    "Done.",
+    `The project's files: ${Object.keys(files).sort().join(", ")}.`,
+    wrong.length ? `Problems found:\n${wrong.map((p) => `- ${describeProblem(p)}`).join("\n")}\nFix these, unless the files they're missing are the next ones you'll write.` : written.length ? "Checked: no syntax errors or missing imports." : "",
+    problems.length > wrong.length ? problems.filter((p) => p.warning).map((p) => `Note: ${describeProblem(p)}`).join("\n") : "",
+  ].filter(Boolean).join("\n")
+}
+
 const MAIN: Record<Language, string> = { python: "main.py", javascript: "main.js", typescript: "main.ts", html: "index.html" }
 const bytesOf = (data: string) => Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0))
 
 /** Runs a program with the chat's files beside it. */
-export async function runProgram(a: { language: Language; code: string; files?: { path: string; content: string }[]; test?: string; input?: string }, c: Pick<ToolContext, "files" | "signal" | "now">): Promise<{ outcome: Outcome; record: RunRecord; told: string; did: string }> {
+export async function runProgram(a: { language: Language; code?: string; path?: string; files?: { path: string; content: string }[]; test?: string; input?: string }, c: Pick<ToolContext, "files" | "project" | "signal" | "now">): Promise<{ outcome: Outcome; record: RunRecord; told: string; did: string }> {
   const { runCode } = await import("./sandbox/run")
   const files: Record<string, string | Uint8Array> = {}
   for (const f of c.files ?? []) files[plainPath(f.name)] = isImage(f) && a.language === "html" ? `data:${f.mediaType};base64,${f.data}` : isImage(f) ? bytesOf(f.data) : decodeText(f.data)
+  Object.assign(files, c.project?.files())
   for (const f of a.files ?? []) if (plainPath(f.path)) files[plainPath(f.path)] = f.content
-  const entry = MAIN[a.language]
-  files[entry] = a.code
+  const entry = a.path ?? MAIN[a.language]
+  if (a.code !== undefined) files[entry] = a.code
   const outcome = await runCode({ language: a.language, files, entry, test: a.test, input: a.input, signal: c.signal, now: c.now })
-  return { outcome, record: record(a.language, a.code, outcome), told: describeRun(a.language, outcome), did: didRun(a.language, outcome) }
+  return { outcome, record: { ...record(a.language, String(files[entry]), outcome), ...(c.project ? { project: stateOf(c.project.files()) } : {}) }, told: describeRun(a.language, outcome), did: didRun(a.language, outcome) }
 }
 
 /** A path that stays in the program's own folder. */
@@ -168,9 +204,42 @@ async function run(name: string, a: Record<string, unknown>, c: ToolContext): Pr
     case "web_search":
       return searchFromHere(a, { site: !!c.siteSearch, sitePass: c.sitePass, get: getJson, signal: c.signal })
     case "run_code": {
-      if (!s("code")) return fail("there was no code to run")
-      const r = await runProgram({ language: a.language as Language, code: String(a.code), files: a.files as { path: string; content: string }[] | undefined, test: s("test") || undefined, input: a.input === undefined ? undefined : String(a.input) }, c)
+      const project = c.project?.files() ?? {}
+      const path = s("code") ? undefined : (nearest(Object.keys(project), s("path")) ?? nearest(Object.keys(project), MAIN[a.language as Language]))
+      if (!s("code") && !path) return fail(`${s("path") ? `there's no ${s("path")} in the project` : "there was no code to run"}${Object.keys(project).length ? `. Its files are: ${Object.keys(project).join(", ")}` : ""}`)
+      const r = await runProgram({ language: a.language as Language, ...(path ? { path } : { code: String(a.code) }), files: a.files as { path: string; content: string }[] | undefined, test: s("test") || undefined, input: a.input === undefined ? undefined : String(a.input) }, c)
       return { text: r.told, did: r.did, ...(r.outcome.broke ? {} : { run: r.record }) }
+    }
+    case "write_files": {
+      if (!c.project) return fail("there's no project here")
+      const before = c.project.files()
+      const got = toEdits(before, a.files as { path: string; content: string }[], a.remove as string[] | undefined)
+      if ("problem" in got) return fail(got.problem)
+      const edits = await fromRepo(got.edits, before, c)
+      c.project.change(edits)
+      const names = edits.map((e) => e.path)
+      return { text: await afterWriting(edits, c), did: `${edits.every((e) => e.content === undefined) ? "Removed" : "Wrote"} ${names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ")}` }
+    }
+    case "edit_file": {
+      if (!c.project) return fail("there's no project here")
+      const files = c.project.files()
+      const path = nearest(Object.keys(files), s("path")) ?? cleanPath(s("path"))
+      if (!path) return fail(`"${s("path")}" isn't a path in the project`)
+      const [{ base }] = files[path] === undefined ? await fromRepo([{ path }], files, c) : [{ base: undefined }]
+      const text = files[path] ?? base
+      if (text === undefined) return fail(`there's no ${path} in the project${Object.keys(files).length ? `. Its files are: ${Object.keys(files).join(", ")}` : ""}`)
+      const got = swap(text, String(a.find ?? ""), String(a.replace ?? ""), a.all === true)
+      if ("problem" in got) return fail(got.problem)
+      if ("done" in got) return { text: `${path} already has that change.` }
+      const edits: FileEdit[] = [{ path, content: got.text, ...(base === undefined ? {} : { base }) }]
+      c.project.change(edits)
+      return { text: await afterWriting(edits, c), did: `Edited ${path}` }
+    }
+    case "read_project_file": {
+      const files = c.project?.files() ?? {}
+      const path = nearest(Object.keys(files), s("path"))
+      if (!path) return fail(`there's no ${s("path")} in the project. ${Object.keys(files).length ? `Its files are: ${Object.keys(files).join(", ")}` : "It has no files yet"}`)
+      return { text: filePart(path, files[path], from), did: `Opened ${path}` }
     }
     case "check_package":
       return checkPackage(s("name"), s("registry"), getJson, c.signal)
