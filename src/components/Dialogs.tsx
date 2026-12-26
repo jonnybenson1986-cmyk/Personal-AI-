@@ -1,6 +1,6 @@
 import { createSignal, type JSX, Show } from "solid-js"
 import { canChat, refreshStatus } from "../lib/catalog"
-import { ownKeyRefused, ownKeyState, siteOpenRouter, sitePasscode } from "../lib/route"
+import { ownKeyRefused, ownKeyState, siteEmail, siteOpenRouter, sitePasscode, siteSearch } from "../lib/route"
 import { paidModels, unlockPaid } from "../lib/providers"
 import { isIOS } from "../lib/install"
 import { clearAll, settings, updateSettings } from "../lib/store"
@@ -127,12 +127,12 @@ function PaidUnlock() {
   }
   return (
     <div class="field">
-      <span>Paid models</span>
+      <span>Owner's passcode</span>
       <Show
         when={settings.sitePass}
         fallback={
           <>
-            <small>Enter the site's passcode once on this device to use every model (GPT, Claude, Gemini…), billed to the site's OpenRouter account.</small>
+            <small>Enter the site's passcode once on this device to use every model (GPT, Claude, Gemini…), billed to the site's OpenRouter account, and to send email from the app if that's set up.</small>
             <form
               class="inline"
               onSubmit={(e) => {
@@ -158,7 +158,7 @@ function PaidUnlock() {
           </>
         }
       >
-        <small>Unlocked on this device: every model is in the model picker.</small>
+        <small>Unlocked on this device: every model is in the model picker{siteEmail().ready ? ", and emails you approve can be sent from here" : ""}.</small>
         <div class="inline">
           <button
             class="button ghost"
@@ -233,11 +233,27 @@ export function SettingsDialog(props: { onClose: () => void }) {
         onChange={(specialists) => updateSettings({ specialists })}
       />
       <OnOff
-        label="Look things up"
-        hint="In Chat, the AI can open web pages, check Wikipedia, exchange rates and the weather, do exact sums, read the connected repo, and save files to Cowork. You see each step it takes."
+        label="Use tools"
+        hint="In Chat, the AI can search the web and open pages, run and test code, build projects of several files, draft emails for you to approve, do exact sums, check rates and the weather, read the connected repo, and save files to Cowork. You see each step it takes."
         value={settings.lookups !== false}
         onChange={(lookups) => updateSettings({ lookups })}
-      />
+      >
+        <Show when={settings.lookups !== false}>
+          <ul class="tool-status small-text">
+            <li>
+              <strong>Web search:</strong>{" "}
+              {siteSearch() ? "the whole web." : "free sources only (Wikipedia, Stack Overflow and Hacker News). For the whole web, add SEARCH_API_KEY on Netlify."}
+            </li>
+            <li>
+              <strong>Code:</strong> runs on this device, sealed off from the app and the internet. Python is a 6 MB download, the first time.
+            </li>
+            <li>
+              <strong>Email:</strong> nothing is ever sent without your tap.{" "}
+              {siteEmail().ready ? `Emails you approve go from ${siteEmail().from}.` : siteEmail().needs ? `Drafts open in Gmail or your mail app. To send from here, add ${siteEmail().needs} on Netlify.` : "Drafts open in Gmail or your mail app."}
+            </li>
+          </ul>
+        </Show>
+      </OnOff>
       <Show when={paidModels(settings)}>
         <OnOff
           label="Web search"

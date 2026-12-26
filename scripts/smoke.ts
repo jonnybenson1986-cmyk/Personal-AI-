@@ -51,7 +51,31 @@ async function runJob(input: unknown) {
 await check("Status", async () => {
   const s = await getJson("/api/status")
   if (!s.serverKey) throw new Error("the site has no OPENROUTER_API_KEY set")
-  return `OpenRouter key: ${s.serverKey ? "yes" : "no"}, passcode: ${s.passcode ? "set" : "not set"}`
+  return `OpenRouter key: ${s.serverKey ? "yes" : "no"}, passcode: ${s.passcode ? "set" : "not set"}, web search: ${s.search ? "yes" : "free sources only"}, email: ${s.email ? "yes" : "no"}`
+})
+
+await check("Sandbox", async () => {
+  const res = await fetch(`${site}/api/sandbox`, { signal: AbortSignal.timeout(20_000) })
+  const policy = res.headers.get("content-security-policy") ?? ""
+  if (!res.ok || !(await res.text()).includes("sandbox ready")) throw new Error(`the frame didn't come back (${res.status})`)
+  if (!/^sandbox allow-scripts;/.test(policy) || !/default-src 'none'/.test(policy) || !/connect-src data: blob:/.test(policy)) throw new Error(`its policy isn't right: ${policy || "none"}`)
+  if (/deny/i.test(res.headers.get("x-frame-options") ?? "")) throw new Error("the app isn't allowed to open it (X-Frame-Options)")
+  return "sealed: no origin, no network"
+})
+
+await check("Email is the owner's alone", async () => {
+  const res = await fetch(`${site}/.netlify/functions/send-email`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "smoke-test", to: ["nobody@example.com"], subject: "x", body: "x" }), signal: AbortSignal.timeout(20_000) })
+  await res.body?.cancel()
+  if (res.status !== 401) throw new Error(`a stranger got ${res.status}, not 401`)
+  return "strangers are refused"
+})
+
+await check("Web search", async () => {
+  const { search } = await getJson("/api/status")
+  if (!search) return "not set up (free sources are used)"
+  const { results: found } = await getJson("/api/search?q=netlify%20background%20functions")
+  if (!found?.length) throw new Error("nothing came back")
+  return `${found.length} results`
 })
 
 await check("Free models", async () => {

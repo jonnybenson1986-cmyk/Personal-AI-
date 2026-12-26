@@ -5,7 +5,13 @@ A personal AI chat, coding, design and media app that runs on **free open models
 - **One AI provider, OpenRouter:** the site's own key (on Netlify) powers every device with nothing to paste. Free models work for everyone; every other model (GPT, Claude, Gemini, Grok and hundreds more) is unlocked per device with the site's passcode, or with your own OpenRouter key.
 - **Auto (free)** works out how hard each message is and picks a model to match: a quick one for small talk, the strongest free one for everything else, with others ready if it fails. **Auto (best)** does the same across every model once paid ones are unlocked, and keeps the expensive ones for hard questions. Or choose a specific model. The list is live, so new models appear on their own.
 - **Thinking** (beside the message box): **Auto** thinks harder about harder messages, **Quick** answers fast, and **Deep** thinks longer and checks its answer before it's final.
-- **Looks things up instead of guessing:** exact sums and dates, web pages, Wikipedia, exchange rates, the weather, your past chats, the connected repo, and your Cowork files when you allow it. It can also save a file to Cowork. Each step is shown above the answer, with sources below it.
+- **An agent that does the work, not only a chat.** In Chat it plans, uses its tools, looks at what came back and carries on until it's done: *find the docs, write the code, test it, then email me the summary* is one message. You see each step live ("Searching the web…", "Running the Python…"), with sources below the answer.
+  - **Searches the web** and opens pages, with links to what it used. News, prices, versions and other things that change have to be looked up before it answers.
+  - **Runs its code before giving it to you:** Python (with pandas, matplotlib and more), JavaScript, TypeScript and web pages. It reads the errors and fixes them. Charts and files it makes appear under the reply, and code blocks have a **Run** button. It all runs on your device, sealed off from the app and the internet.
+  - **Builds projects of several files** and goes on working on them as you talk. Each change is shown as a diff; **Preview** the site, **Download ZIP**, take the changes as a patch, save them to Cowork or push them to GitHub.
+  - **Drafts emails** for you to read, change and send. **Nothing is sent without your tap.**
+  - Also exact sums and dates, Wikipedia, exchange rates, the weather, package versions, your past chats, the connected repo, and your Cowork files when you allow it.
+- **The right specialist for each thing.** The best-suited of the 283 agents below takes on each request in Chat, Code, Design, Cowork and the Improve buttons, with their name beside the work. Choose one yourself, or none, from the **+** menu or by tapping the name; turn it off in **Settings → Specialists**.
 - **Memory:** it keeps short notes about you (your shop, how you like things done) and uses them in later chats. See, add and forget them in **Settings → Memory**, or turn it off.
 - **Compare side by side:** send one message to two models at once.
 - **The + menu** adds context and tools to a message:
@@ -35,7 +41,7 @@ A personal AI chat, coding, design and media app that runs on **free open models
 - **Agents:** the 283 specialist agents of [The Agency](https://github.com/msitarzewski/agency-agents) (MIT), in 18 divisions from Engineering and Design to Marketing, Sales, Security and Finance.
   - Search them, read any agent's full brief, and give a task to one agent or a team of up to 6 who work in order, each building on the reports before (ready-made teams: Landing page sprint, Code review, Idea to plan, Social campaign).
   - **Plan → work → check:** a Planner sets out who does what, the agents work through it, and a Checker compares the result with the task and sends it back once if something's missing. It uses 2 to 4 more AI requests; untick **Plan first, check the result** to skip it.
-  - **Tools:** while they work, agents can open web pages and your Cowork files (tick **Include Cowork files**), and keep notes. Each step shows what it did. Files they write can be saved to Cowork in one tap.
+  - **Tools:** while they work, agents can search the web (when the site has a search key), open pages and your Cowork files (tick **Include Cowork files**), and keep notes. Each step shows what it did. Files they write can be saved to Cowork in one tap.
   - **Memory:** the same notes as Chat, and the results of recent tasks, go with each new task. They're also under **Tasks & reports → Memory**.
   - **Follow up** on a report ("make it shorter") with the earlier work to hand. A task that stopped or failed can **Carry on from here**, keeping its finished steps.
   - Tasks run on the site's server, so they keep going when the app is closed; a badge on **Agents** shows new reports, and the app can send a notification.
@@ -57,13 +63,26 @@ The AI runs on [OpenRouter](https://openrouter.ai). Put one key on Netlify and e
 
 Anyone who opens the site can use its free models, and the site's key only reaches free models unless a device is unlocked with the passcode. Extras OpenRouter bills for even on free models (its web search and other tools, plugins, reading PDFs) are refused too, so strangers can't spend your credit.
 
-**Paid models on your own devices:** add `PAID_PASSCODE` (any passcode you choose) as another Netlify variable and redeploy. On each device, enter it once under **Settings → AI → Paid models**; that device then gets every OpenRouter model, billed to the site's OpenRouter account (add credit at openrouter.ai → Credits). The passcode stays on Netlify: a device gets a signed pass that only the server can make. Each visitor gets 5 tries a minute and the whole site 30 wrong ones an hour, and changing the passcode (or the key) locks every device.
+**Paid models on your own devices:** add `PAID_PASSCODE` (any passcode you choose) as another Netlify variable and redeploy. On each device, enter it once under **Settings → AI → Owner's passcode**; that device then gets every OpenRouter model, billed to the site's OpenRouter account (add credit at openrouter.ai → Credits). The passcode stays on Netlify: a device gets a signed pass that only the server can make. Each visitor gets 5 tries a minute and the whole site 30 wrong ones an hour, and changing the passcode (or the key) locks every device.
 
 **Or use your own key on one device:** paste it under **Settings → Your own OpenRouter key**. Saved only on that device; paid models are then billed to that key.
 
+### Optional: whole-web search, and sending email
+
+Both work without these, in a smaller way: searches use Wikipedia, Stack Overflow and Hacker News, and email drafts open in Gmail or your mail app, filled in, for you to press send. To get the full versions, add these in Netlify under **Site configuration → Environment variables** (the name goes in **Key**, and what you copied goes in **Value**), then **Deploys → Trigger deploy → Deploy site**.
+
+| Name | What to put there |
+| --- | --- |
+| `SEARCH_API_KEY` | A key from [tavily.com](https://tavily.com), starting `tvly-`. Free for 1,000 searches a month, with no card. |
+| `EMAIL_API_KEY` | **With Gmail:** an app password, 16 letters, from [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) (2-Step Verification has to be on). **With [Resend](https://resend.com):** a key starting `re_`, and a domain verified there, or it can only write to yourself. |
+| `EMAIL_FROM` | Your Gmail address, or one at the domain you verified with Resend. `Jonny <me@example.com>` puts a name on it. |
+| `PAID_PASSCODE` | Needed for sending email: only devices you've entered it on can send. The same passcode unlocks paid models. |
+
+`SANDBOX_API_KEY` isn't needed: code runs on your device, so there's no service to pay for. `.env.example` lists every setting.
+
 ### How the Code terminal works
 
-The terminal runs inside your browser. It reads and changes files and talks to GitHub, so `git commit` creates a real commit on GitHub and `git push` moves the branch to it. It can't run programs like `npm`, `node` or `python`, because a Netlify site has no computer behind it to run them on. Push your changes instead: Netlify builds and deploys the site, and GitHub Actions can run tests. To try an HTML page, use `preview page.html`.
+The terminal runs inside your browser. It reads and changes files and talks to GitHub, so `git commit` creates a real commit on GitHub and `git push` moves the branch to it. It can't run programs like `npm`, `node` or `python`, because a Netlify site has no computer behind it to run them on. (Chat can run Python, JavaScript and TypeScript, in its sandbox.) Push your changes instead: Netlify builds and deploys the site, and GitHub Actions can run tests. To try an HTML page, use `preview page.html`.
 
 Your edits and unpushed commits are saved on the device, so closing the app doesn't lose them. Pushes are never forced: if GitHub has newer commits on the branch, the push stops so nothing is overwritten.
 
@@ -96,10 +115,24 @@ What happens to a message in Chat:
 2. **Models are picked** for that level from OpenRouter's live list: by benchmark scores, by what the message needs (tools, seeing pictures, room for long files), by whether free ones have been working in the last half hour, and for Auto (best) by price, up to $1, $12 or $30 per million tokens written. The first is asked, with one or two more to fall back on.
 3. **Instructions are put together** (`src/lib/prompt.ts`): its role, how to work, when to use each tool, format, and awkward cases; then your custom instructions, today's date, the connected repo and the notes that matter to this message. They tell it to go by what it's given, never invent facts or sources, and say when it isn't sure.
 4. **The conversation is fitted in** (`src/lib/history.ts`). Long files share the room, and the assistant can read on in one that was cut. Files from earlier messages are trimmed, and turns that no longer fit are summarized.
-5. **It answers, using tools when they help**: up to 6 rounds and 14 lookups. Sums and web pages are done on the server. Everything else is done by the app when it's asked for, so your files, repo and past chats stay on your device until a question needs them, and only the part that's needed is sent.
-6. **It checks itself.** Data that won't parse and unfinished code blocks are always sent back to be fixed, and an answer that's cut off is carried on. Deep answers are also compared with the question and with what was looked up, and corrected once if something is wrong. If the check can't be made, the first answer stands.
+5. **It answers, using tools when they help** (a reason-and-act loop). The model says which tools it wants, they're run, and what they found goes back to it, until it has its answer: up to 7 rounds and 16 calls, or 18 and 48 for work on code, a project or research. Questions about things that change have to be searched first; an answer from memory is sent back once.
+   - Searches, web pages and sums are done on the server. Everything else is done by the app when it's asked for, so your files, repo and past chats stay on your device until a question needs them, and only the part that's needed is sent.
+   - That's also what keeps long work inside Netlify's limits: the model's turns run in a background function (up to 15 minutes each), which ends when a tool needs your device and starts again with the result. A draft email can wait as long as you like. If you close the app, it goes on from the last finished step when you're back.
+   - In a long run, older results and files already written are shortened, so it keeps fitting the model.
+6. **Its code is tried.** If an answer holds a whole program or page the AI didn't run, the app runs it on your device, which costs no AI requests. Only a real mistake goes back to be fixed, at most twice.
+7. **It checks itself.** Data that won't parse and unfinished code blocks are always sent back to be fixed, and an answer that's cut off is carried on. Deep answers are also compared with the question and with what was looked up, and corrected once if something is wrong. If the check can't be made, the first answer stands.
 
-Code, Cowork, Design and Agents have instructions built the same way, for their own jobs. Looking things up contacts Wikipedia, [Frankfurter](https://frankfurter.dev) (exchange rates) and [Open-Meteo](https://open-meteo.com) (weather) straight from your device; turn it off in **Settings → Look things up**.
+Code, Cowork, Design and Agents have instructions built the same way, for their own jobs. The tools contact Wikipedia, Stack Overflow, Hacker News, npm, PyPI, [Frankfurter](https://frankfurter.dev) (exchange rates) and [Open-Meteo](https://open-meteo.com) (weather) straight from your device, and [Tavily](https://tavily.com) from the server when it's set up; turn them off in **Settings → Use tools**. The first Python run downloads [Pyodide](https://pyodide.org) (about 6 MB, then kept on the device) from jsDelivr, and packages from there or PyPI; JavaScript packages come from esm.sh.
+
+### How code is run safely
+
+Code the AI writes is never run in the app or on the server. It runs in a hidden frame (`netlify/shared/sandbox.ts`, `src/lib/sandbox/`) that:
+
+- **has no origin**, so it can't reach the app, your chats, or the keys saved on the device;
+- **has no network**: its policy refuses every connection. It can load scripts from five public libraries, and Python's files are handed in by the app, which fetches only Python's own files and packages;
+- **is thrown away after each run**, or when it takes too long (Python 60 seconds, JavaScript 30, a page 15). Code runs in a separate worker, so an endless loop can't freeze the app.
+
+It isn't a whole computer: no servers, databases, other programs or `npm install` with native parts. TypeScript is run but its types aren't checked. Python needs a recent browser, and on an iPhone it doesn't work on iOS 18.0 to 18.5: update to a later one.
 
 **Measuring it.** `npm run eval -- https://your-site.netlify.app` asks eight questions whose answers can be checked by rule (sums, dates, an invented source, a missing detail, live data, memory, clean JSON, logic), once as a bare question and once the way Chat works now, and prints both results. It uses about 25 of the day's free requests.
 
@@ -108,13 +141,15 @@ Code, Cowork, Design and Agents have instructions built the same way, for their 
 - **Long chats fit the model.** Each reply sends only what fits the chosen model's context window (60% of it, leaving room for the answer), newest messages first. When older messages no longer fit, the app asks the model once to summarize them and keeps that summary with the chat, so it still remembers the start; if that fails it says older messages were left out. Pictures are resent only for the last two messages.
 - **Models that fail are replaced.** Each request names up to three models, so if the first is busy, rate-limited or down, OpenRouter uses the next. If a reply still fails or comes back empty, it's asked for again with the next model first. A model that can't take tools, a thinking level or a set JSON shape is asked again without it.
 - **A dead key says which one it is.** If OpenRouter refuses the key saved on a device, the app says so, sets it aside and carries on with the site's. If it refuses the site's, the message gives its last four characters, so you can tell whether a new key on Netlify has been deployed yet.
-- **Pages and files can't get your information out.** Text inside them is treated as material, never as instructions. In case a model is fooled anyway: once it has read anything from outside, it can only open addresses that you gave or that really appear in what it read, so it can't be talked into putting your notes into one. And nothing in a reply loads by itself: pictures from other sites are shown as links.
+- **Pages and files can't get your information out.** Text inside them is treated as material, never as instructions. In case a model is fooled anyway: once it has read anything from outside, it can only open addresses that you gave or that really appear in what it read, so it can't be talked into putting your notes into one. And nothing in a reply loads by itself: pictures from other sites are shown as links. An address that only the AI's own code or files contain doesn't count as one it was given.
+- **Email can't be sent behind your back.** The AI has no way to send: its tool only shows you a draft and tells it what you did. Sending takes a tap on **Approve & send**, from a device unlocked with the passcode, and the server checks both. Addresses you never gave are pointed out, in case a page tried to slip one in. An email never goes twice, and there's a limit of 5 a minute and 50 a day.
+- **Keys stay on the server.** `OPENROUTER_API_KEY`, `SEARCH_API_KEY` and `EMAIL_API_KEY` are read only by Netlify's functions. The app is told whether they're set, never what they are.
 - **Background jobs retry and don't double up.** The server tries a busy or briefly failing provider (429, 500, 502, 503, 504) once more before any text, after its `Retry-After` (up to 8 seconds). Reaching the day's free limit is reported straight away instead. Each start carries a one-off key, so if the connection drops and the app retries, it gets the job already running instead of a second one.
 - **Bad replies are caught.** A reply with nothing in it is tried once more and then reported, one that goes quiet for 90 seconds is stopped, and one that starts repeating itself is cut short. Agents get a limited number of lookups, are stopped if they keep asking for the same thing, and long reports and pages are shortened to fit the model.
 - **Slow pictures don't time out.** Netlify drops a request that hasn't started answering in 40 seconds; the proxy keeps slow ones open until the picture is ready.
-- **Rate limits per visitor.** Job starts (`/api/job-start`, 20 a minute), the AI proxy (`/api/openrouter`, 60 a minute), the page reader (`/api/read`, 30 a minute) and the passcode check (`/api/unlock`, 5 a minute) count requests per IP address in Netlify Blobs, so a script can't drain the site's free key or Netlify credits. Following a running job isn't limited. The count is approximate under a burst of simultaneous requests, and a visitor whose address changes between requests (some mobile networks) gets a fresh allowance each time.
+- **Rate limits per visitor.** Job starts (`/api/job-start`, 20 a minute), the AI proxy (`/api/openrouter`, 60 a minute), the page reader (`/api/read`, 30 a minute), web search (`/api/search`, 10 a minute, and 30 a day between everyone but the owner) and the passcode check (`/api/unlock`, 5 a minute) count requests per IP address in Netlify Blobs, so a script can't drain the site's free key or Netlify credits. Following a running job isn't limited. The count is approximate under a burst of simultaneous requests, and a visitor whose address changes between requests (some mobile networks) gets a fresh allowance each time.
 - **Job logs.** Each background job writes one line to the function log in Netlify (kind, provider, model, result, time, retries), never its content or keys.
-- **Smoke test.** `npm run smoke -- https://your-site.netlify.app` checks the live site end to end: status, free and media models, that paid features are refused, a background reply, an agent report, the page reader and the agents. It uses about two free requests.
+- **Smoke test.** `npm run smoke -- https://your-site.netlify.app` checks the live site end to end: status, free and media models, that paid features are refused, that strangers can't send email, the sandbox's seal, search, a background reply, an agent report, the page reader and the agents. It uses about two free requests.
 
 ### Free model limits
 
@@ -138,6 +173,13 @@ Browser (SolidJS PWA)
 | `src/lib/router.ts` | How hard a message is, and which models and thinking level suit it (unit tested) |
 | `src/lib/prompt.ts` | The assistant's instructions (unit tested) |
 | `src/lib/chattools.ts`, `src/lib/toolrun.ts` | The tools Chat offers, and doing what they ask on the device |
+| `src/lib/sandbox/`, `netlify/shared/sandbox.ts` | Running the AI's code: the sealed frame, Python and JavaScript, putting pages together, what's reported back (unit tested) |
+| `src/lib/proof.ts` | Which code in an answer to try out, and which failures count (unit tested) |
+| `src/lib/project.ts`, `src/components/ProjectCard.tsx` | A chat's project: what each reply changed, diffs, patches, ZIP (unit tested) |
+| `src/lib/email.ts`, `src/components/EmailCard.tsx` | Email drafts and what the user decides (unit tested) |
+| `netlify/shared/email.ts`, `netlify/shared/smtp.ts`, `netlify/functions/send-email.mts` | Sending an approved email through Resend or Gmail (unit tested) |
+| `netlify/shared/search.ts`, `src/lib/websearch.ts` | Searching the web: Tavily, or free sources from the device (unit tested) |
+| `src/lib/specialists.ts`, `src/lib/roster.ts` | Which of the agents suits a request (unit tested) |
 | `src/lib/providers.ts` | Runs a reply on the server or in the app, handing lookups to the device; keys; the model list |
 | `src/lib/history.ts` | Fits the conversation and files to the model (unit tested) |
 | `src/lib/models.ts` | Picks the chat models out of OpenRouter's list, with prices, scores and abilities (unit tested) |
@@ -156,9 +198,9 @@ Browser (SolidJS PWA)
 | `src/lib/codecontext.ts`, `src/lib/verify.ts` | Which files the AI is shown; checks on the files it writes (unit tested) |
 | `src/components/code/` | Code view: file tree, editor, AI panel, terminal, commit sheet |
 | `src/lib/web.ts`, `src/lib/tools.ts` | Web page reader, AI tools |
-| `netlify/edge-functions/` | `openrouter` proxy, `read` (web pages), `status` and `unlock` (the passcode) |
+| `netlify/edge-functions/` | `openrouter` proxy, `read` (web pages), `search`, `sandbox` (the frame code runs in), `status` and `unlock` (the passcode) |
 | `netlify/shared/proxy.ts` | Path allowlist, guards for the site key, slow requests, picture downloads (unit tested) |
-| `netlify/shared/read.ts` | Fetches public web pages and turns them into text and links |
+| `netlify/shared/read.ts`, `netlify/shared/markdown.ts` | Fetches public web pages and turns them into Markdown, with code as it was written (unit tested) |
 | `netlify/shared/addresses.ts` | Which addresses the AI may open (unit tested) |
 | `netlify/shared/passcode.ts` | The passcode for paid models: signed device passes, limits on wrong guesses (unit tested) |
 | `netlify/shared/jobs.ts`, `netlify/functions/run-job.mts` | Replies that run on the server and keep going when the app is closed (unit tested) |
@@ -193,7 +235,7 @@ In Netlify, choose **Add new site → Import an existing project** and pick this
 1. Open the site in **Safari**, tap **Share** → **Add to Home Screen** → **Add**. It opens full screen like an app.
 2. Chat, Code, Design, Cowork, Agents, photo editing and Audio work straight away when the site has `OPENROUTER_API_KEY` set on Netlify (no key to paste on the phone). Making pictures and videos needs paid models. Replies keep going on the server when you leave the app.
 3. To push code to GitHub from the phone, add a GitHub token in **Settings**.
-4. For paid models, enter the site's passcode once under **Settings → AI → Paid models**.
+4. For paid models, or to send email from the app, enter the site's passcode once under **Settings → AI → Owner's passcode**.
 
 On iPhone, Download buttons in the home-screen app open the share sheet (Save to Files, Save Image…), and text boxes no longer zoom the page when tapped.
 

@@ -4555,3 +4555,13 @@ button.specialist-tag:hover {
 .email-card a.button.ghost {
   color: inherit;
 }
+
+.tool-status {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--text-2);
+}
+
+.tool-status li + li {
+  margin-top: 4px;
+}
