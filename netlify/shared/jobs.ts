@@ -38,6 +38,10 @@ export interface JobInput {
   tools?: ToolSpec[]
   /** Look the answer over before it's final (see chat.ts). */
   check?: boolean
+  /** A job with several stages, which needs more goes with the tools (see chat.ts). */
+  long?: boolean
+  /** A tool that has to be used before an answer counts. */
+  first?: string
   /** OpenRouter's own web search, which is billed. */
   search?: boolean
   /** The model's context window in tokens. */
@@ -106,7 +110,7 @@ const MAX_TOOLS = 24
 const MAX_TOOLS_CHARS = 40_000
 
 /** The parts of a request that say how it's answered, or what's wrong with them. */
-function readOptions(i: Partial<JobInput>): Pick<JobInput, "models" | "effort" | "tools" | "check" | "search" | "context"> | string {
+function readOptions(i: Partial<JobInput>): Pick<JobInput, "models" | "effort" | "tools" | "check" | "long" | "first" | "search" | "context"> | string {
   const out: ReturnType<typeof readOptions> = {}
   if (i.models !== undefined) {
     if (!Array.isArray(i.models) || i.models.length > MAX_MODELS || !i.models.every((m) => typeof m === "string" && m && m.length <= 200)) return "The models couldn't be read."
@@ -122,6 +126,8 @@ function readOptions(i: Partial<JobInput>): Pick<JobInput, "models" | "effort" |
     if (i.tools.length) out.tools = i.tools
   }
   if (i.check === true) out.check = true
+  if (i.long === true) out.long = true
+  if (typeof i.first === "string" && out.tools?.some((t) => t.function.name === i.first)) out.first = i.first
   if (i.search === true) out.search = true
   if (typeof i.context === "number" && i.context > 0) out.context = i.context
   return out
@@ -302,7 +308,7 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
       job.steps = steps
       await runTeam(input.team, steps, { call, changed, remember: (note) => void (job.memory ??= []).push(note), readPage })
     } else {
-      job.handover = await runChat({ messages: input.messages, tools: input.tools, check: input.check, budget: charBudget(input.context) }, job, {
+      job.handover = await runChat({ messages: input.messages, tools: input.tools, check: input.check, long: input.long, first: input.first, budget: charBudget(input.context) }, job, {
         call,
         changed,
         use: async (c, args) => {
@@ -317,6 +323,7 @@ export async function runJob(id: string, secrets: JobSecrets, deps: { store: Job
     const failed = job.steps?.find((st) => st.status === "running" || st.status === "error")
     if (failed) Object.assign(failed, { status: "error", error: failed.error ?? (e instanceof Error ? e.message : String(e)) })
     job.checking = undefined
+    job.doing = undefined
     const reason = controller.signal.reason instanceof Error ? controller.signal.reason.message : ""
     if (reason === "cancelled") job.status = "stopped"
     else {

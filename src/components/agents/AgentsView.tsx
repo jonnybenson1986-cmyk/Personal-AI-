@@ -448,7 +448,7 @@ function TaskCard(props: { task: AgentTask }) {
               {s.emoji ?? "🤖"} <strong>{s.name}</strong>
               <span class="small-text muted">
                 {" "}
-                · {s.status === "waiting" ? "waiting" : s.status === "running" ? (s.activity?.at(-1) ?? "working…") : s.status === "done" ? (s.kind === "plan" ? "planned" : s.kind === "check" ? "checked" : "reported") : "failed"}
+                · {s.status === "waiting" ? "waiting" : s.status === "running" ? (s.doing?.[0] ? `${s.doing[0]}…` : (s.activity?.at(-1) ?? "working…")) : s.status === "done" ? (s.kind === "plan" ? "planned" : s.kind === "check" ? "checked" : "reported") : "failed"}
               </span>
             </summary>
             <Show when={s.activity?.length}>

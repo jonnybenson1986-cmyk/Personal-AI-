@@ -170,6 +170,35 @@ test("a request names its models, thinking level, tools and shape", async () => 
   assert.deepEqual(bodies[2].response_format, { type: "json_schema", json_schema: { name: "plan", strict: true, schema: { type: "object" } } })
 })
 
+test("one tool can be asked for by name, until a model turns that down", async () => {
+  const { call, bodies } = caller([say("Hi"), no(400, "tool_choice is not supported by this provider"), say("Hi"), say("Hi")])
+  await call([], into(), TOOL, "calculate")
+  await call([], into(), TOOL, "calculate")
+  await call([], into(), TOOL, "calculate")
+  const named = { type: "function", function: { name: "calculate" } }
+  assert.deepEqual(bodies.map((b) => b.tool_choice), [named, named, undefined, undefined])
+  assert.ok(bodies.every((b) => b.tools?.length === 1))
+})
+
+test("work with several stages gets more goes, and the check still sees the user's question", async () => {
+  const lookups = (n: number): Answer[] => Array.from({ length: n }, (_, i) => ({ calls: [["calculate", `{"expression":"${i}+1"}`]] }))
+  const count = async (long: boolean) => {
+    const { d, sent } = deps([...lookups(30), "Done"])
+    // Told to stop, the model answers.
+    const { call } = d
+    d.call = async (m, t, tools, mayCall, shape) => (mayCall === false ? ((t.text += "Done"), sent.push({ messages: [] }), { toolCalls: [] }) : call(m, t, tools, mayCall, shape))
+    const target = blank()
+    await runChat(ask("Build it", { tools: [CALCULATE], long, budget: 1_000_000 }), target, d)
+    assert.equal(target.text, "Done")
+    return sent.length
+  }
+  assert.deepEqual([await count(false), await count(true)], [8, 19])
+
+  const { d, sent } = deps(["From memory.", { calls: [["calculate", '{"expression":"2+2"}']] }, "Four.", verdict()])
+  await runChat(ask("What's 2 + 2 these days?", { tools: [CALCULATE], first: "calculate", check: true }), blank(), d)
+  assert.match(sent[3].messages[1].content, /<question>\nWhat's 2 \+ 2 these days\?\n<\/question>/)
+})
+
 test("what a model can't take is left out from then on", async () => {
   const { call, bodies } = caller([no(404, "No endpoints found that support tool use"), no(400, "Unsupported reasoning effort"), say("Hi"), no(400, "response_format is not supported"), say("{}")])
   const got = into()

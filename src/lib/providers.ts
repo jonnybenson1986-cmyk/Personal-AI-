@@ -2,10 +2,10 @@
 // server when it can, so it finishes with the app closed, or straight from here when it can't.
 // Both run the same code (netlify/shared/chat.ts). Also the model list and what's unlocked.
 import { type Effort, modelCaller, modelParams } from "../../netlify/shared/caller.ts"
-import { CHAT_ROUNDS, type ChatTarget, type Handover, runChat } from "../../netlify/shared/chat.ts"
+import { CHAT_ROUNDS, type ChatTarget, type Handover, LONG_ROUNDS, runChat } from "../../netlify/shared/chat.ts"
 import { charBudget } from "../../netlify/shared/orchestrate.ts"
 import { freeFallback, OWN_KEY_REFUSED, SITE_KEY_REFUSED } from "../../netlify/shared/proxy.ts"
-import { note } from "../../netlify/shared/toolloop.ts"
+import { describeCalls, note } from "../../netlify/shared/toolloop.ts"
 import type { ChatMessage } from "./history"
 import { followJob, restartEvents, startJob } from "./jobs"
 import { AUTO_MODEL, contextWindow, DEFAULT_MODELS, filterOpenRouterModels, modelLabel, type OpenRouterModel, uptimeOf } from "./models"
@@ -166,6 +166,10 @@ export interface Stretch {
   /** Names of tools the model may use (chattools.ts). */
   tools?: string[]
   check?: boolean
+  /** A job with several stages, which needs more goes with the tools. */
+  long?: boolean
+  /** A tool it has to use before its answer counts. */
+  first?: string
   search?: boolean
 }
 
@@ -194,6 +198,8 @@ async function stretch(req: StretchRequest): Promise<StreamResult & { handover?:
           ...(req.effort ? { effort: req.effort } : {}),
           ...(tools.length ? { tools } : {}),
           ...(req.check ? { check: true } : {}),
+          ...(req.long ? { long: true } : {}),
+          ...(req.first ? { first: req.first } : {}),
           ...(req.search ? { search: true } : {}),
           ...(context ? { context } : {}),
         },
@@ -226,7 +232,7 @@ async function here(req: StretchRequest): Promise<StreamResult & { handover?: Ha
     if (into.text.length > sent.text) req.events.text(into.text.slice(sent.text))
     sent.thinking = into.thinking.length
     sent.text = into.text.length
-    req.events.steps?.({ activity: into.activity, sources: into.sources, checking: !!into.checking })
+    req.events.steps?.({ doing: into.doing, activity: into.activity, sources: into.sources, checking: !!into.checking })
   }
   const call = modelCaller({
     post: (body) => fetch("/api/openrouter/v1/chat/completions", { method: "POST", headers: { ...authHeaders(req.credentials), "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal: req.signal }),
@@ -236,7 +242,7 @@ async function here(req: StretchRequest): Promise<StreamResult & { handover?: Ha
     progress: show,
     patience: 8,
   })
-  await runChat({ messages: req.messages, tools: toolSpecs(req.tools ?? []), check: req.check, budget: charBudget(contextWindow(model)) }, into, {
+  await runChat({ messages: req.messages, tools: toolSpecs(req.tools ?? []), check: req.check, long: req.long, first: req.first, budget: charBudget(contextWindow(model)) }, into, {
     call,
     changed: show,
     use: async (c, args) => (req.context ? runTool(c, args, req.context) : { text: "Error: that isn't available here." }),
@@ -267,12 +273,12 @@ export async function reply(req: ReplyRequest): Promise<StreamResult> {
   let shown = { activity: at.activity, sources: at.sources }
   const steps = (s: Steps) => {
     shown = { activity: [...at.activity, ...(s.activity ?? [])], sources: [...at.sources, ...(s.sources ?? []).filter((x) => !at.sources.some((y) => y.url === x.url))] }
-    req.events.steps?.({ ...shown, checking: s.checking })
+    req.events.steps?.({ ...shown, doing: s.doing, checking: s.checking })
   }
   const events: StreamEvents = { ...req.events, steps }
 
   // The model's own limits end this; the count here only guards against a fault.
-  for (let i = 0; i <= CHAT_ROUNDS + 2; i++) {
+  for (let i = 0; i <= (req.long ? LONG_ROUNDS : CHAT_ROUNDS) + 2; i++) {
     if (!at.handover) {
       const result = await withKey((): Promise<StreamResult & { handover?: Handover }> => {
         const running = resume
@@ -284,6 +290,7 @@ export async function reply(req: ReplyRequest): Promise<StreamResult> {
       req.keep?.(at)
     }
     const { calls, messages } = at.handover!
+    steps({ doing: describeCalls(calls) })
     const found = await Promise.all(calls.map(async (c) => ({ id: c.id, result: await runTool(c, argsOf(c.args), req.context) })))
     const did = { text: "", activity: [...at.activity], sources: [...at.sources] }
     for (const f of found) note(did, f.result)

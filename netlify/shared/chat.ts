@@ -3,10 +3,14 @@
 // and the app (which runs replies itself when the server can't). Unit tested.
 import { readyJson } from "./json.ts"
 import { fitText } from "./team.ts"
-import { type LoopTarget, ModelError, note, onwards, replaceText, saidSoFar, type Shape, type ToolCall, toolLoop, type ToolResult, type ToolSpec } from "./toolloop.ts"
+import { CHECK_FIRST, type LoopTarget, ModelError, note, onwards, replaceText, saidSoFar, type Shape, type ToolCall, toolLoop, type ToolResult, type ToolSpec } from "./toolloop.ts"
 
-export const CHAT_ROUNDS = 6
-export const CHAT_CALLS = 14
+/** How many times the model may go back to its tools for one answer, and how many it may use. */
+export const CHAT_ROUNDS = 7
+export const CHAT_CALLS = 16
+/** The same for work with several stages: research, writing and testing code. */
+export const LONG_ROUNDS = 18
+export const LONG_CALLS = 48
 
 export interface ChatTarget extends LoopTarget {
   thinking: string
@@ -21,12 +25,16 @@ export interface ChatInput {
   tools?: ToolSpec[]
   /** Look the answer over, and correct it if something's wrong, before it's final. */
   check?: boolean
+  /** A job with several stages, which needs more goes with the tools. */
+  long?: boolean
+  /** A tool that has to be used before an answer counts. */
+  first?: string
   /** Characters of messages that fit the model. */
   budget: number
 }
 
 export interface ChatDeps {
-  call(messages: unknown[], into: ChatTarget, tools?: ToolSpec[], mayCall?: boolean, shape?: Shape): Promise<{ toolCalls: ToolCall[]; reasoning?: unknown[] }>
+  call(messages: unknown[], into: ChatTarget, tools?: ToolSpec[], mayCall?: boolean | string, shape?: Shape): Promise<{ toolCalls: ToolCall[]; reasoning?: unknown[] }>
   /** Does what a tool call asks; undefined when only the user's device can. */
   use(call: ToolCall, args: Record<string, unknown>): Promise<ToolResult | undefined>
   changed(): Promise<void> | void
@@ -44,7 +52,14 @@ const ENOUGH = "That's all the looking up for this question. Answer now from wha
 /** Runs a reply. Gives a handover when it can't go on without the user's device. */
 export async function runChat(input: ChatInput, into: ChatTarget, deps: ChatDeps): Promise<Handover | undefined> {
   const messages = [...input.messages]
-  const waiting = await toolLoop(messages, into, input.tools ?? [], { ...deps, rounds: CHAT_ROUNDS, calls: CHAT_CALLS, budget: input.budget, finish: ENOUGH })
+  const waiting = await toolLoop(messages, into, input.tools ?? [], {
+    ...deps,
+    rounds: input.long ? LONG_ROUNDS : CHAT_ROUNDS,
+    calls: input.long ? LONG_CALLS : CHAT_CALLS,
+    budget: input.budget,
+    finish: ENOUGH,
+    first: input.first,
+  })
   if (waiting.length) {
     // "Let me look that up" isn't part of the answer.
     replaceText(into, saidSoFar(messages))
@@ -131,7 +146,7 @@ const text = (content: unknown): string =>
 /** What the reviewer sees: the question, what was looked up, and the answer. */
 export function reviewMessages(messages: unknown[], answer: string, budget: number) {
   const list = messages as { role: string; content: unknown }[]
-  const start = list.findLastIndex((m) => m.role === "user" && text(m.content) !== ENOUGH)
+  const start = list.findLastIndex((m) => m.role === "user" && ![ENOUGH, CHECK_FIRST].includes(text(m.content)))
   const found = list.slice(start + 1).filter((m) => m.role === "tool")
   const share = Math.floor(budget * 0.25)
   return [

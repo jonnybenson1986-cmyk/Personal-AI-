@@ -64,6 +64,7 @@ export function modelCaller(o: CallerOptions) {
   let toolsWork = true
   let shapesWork = true
   let levelsWork = true
+  let choosingWorks = true
 
   const send = async (body: unknown) => {
     const attempt = () =>
@@ -81,7 +82,10 @@ export function modelCaller(o: CallerOptions) {
     return attempt()
   }
 
-  return async function call(messages: unknown[], into: StreamTarget, tools?: ToolSpec[], mayCall = true, shape?: Shape): Promise<StreamResult> {
+  /** "none" when it has to answer now; one tool by name when it has to use that first. */
+  const choice = (mayCall: boolean | string) => (mayCall === false ? { tool_choice: "none" } : typeof mayCall === "string" && choosingWorks ? { tool_choice: { type: "function", function: { name: mayCall } } } : {})
+
+  return async function call(messages: unknown[], into: StreamTarget, tools?: ToolSpec[], mayCall: boolean | string = true, shape?: Shape): Promise<StreamResult> {
     // Once for the first choice, and once more, with the next model first when there is one.
     for (let attempt = 0; ; ) {
       into.servedBy = undefined
@@ -95,7 +99,7 @@ export function modelCaller(o: CallerOptions) {
         ...(reasoning && levelsWork ? { reasoning } : {}),
         messages,
         stream: true,
-        ...(offered.length ? { tools: offered, ...(mayCall ? {} : { tool_choice: "none" }) } : {}),
+        ...(offered.length ? { tools: offered, ...choice(mayCall) } : {}),
         ...(shape && shapesWork ? { response_format: { type: "json_schema", json_schema: { name: shape.name, strict: true, schema: shape.schema } } } : {}),
       }
       let fault: ModelError
@@ -113,6 +117,10 @@ export function modelCaller(o: CallerOptions) {
           fault = await failure(res)
           // The model may not take something that was asked of it: do without that.
           if (fault.code === 400 || fault.code === 404) {
+            if (typeof mayCall === "string" && choosingWorks && /tool[ _]?choice/i.test(fault.message)) {
+              choosingWorks = false
+              continue
+            }
             if (offered.length && /tool/i.test(fault.message)) {
               toolsWork = false
               continue

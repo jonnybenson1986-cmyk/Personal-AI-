@@ -56,6 +56,8 @@ export interface Reply {
   progress?: ReplyProgress
   /** The Agency's specialist who took it on, if one did. */
   specialist?: Specialist
+  /** What it's doing right now: "Reading example.com". */
+  doing?: string[]
   /** What the assistant did on the way: "Read example.com", "Calculated". */
   activity?: string[]
   /** Pages the answer drew on. */
@@ -86,6 +88,8 @@ export interface Route {
   effort?: string
   tools: string[]
   check: boolean
+  long?: boolean
+  first?: string
   search: boolean
 }
 
@@ -176,6 +180,7 @@ export interface StreamEvents {
 }
 
 export interface Steps {
+  doing?: string[]
   activity?: string[]
   sources?: { title: string; url: string }[]
   checking?: boolean

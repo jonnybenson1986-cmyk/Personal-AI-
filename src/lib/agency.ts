@@ -24,6 +24,8 @@ export interface TaskStep {
   text: string
   /** What it looked at along the way. */
   activity?: string[]
+  /** What it's doing right now. */
+  doing?: string[]
   servedBy?: string
   notice?: string
   error?: string
@@ -156,7 +158,7 @@ function applySteps(id: string, steps: TeamStep[], memory?: string[]) {
   edit(id, (t) => {
     steps.forEach((s, i) => {
       const step = t.steps[i]
-      if (step) Object.assign(step, { status: s.status, text: s.text, activity: s.activity && [...s.activity], servedBy: s.servedBy, notice: s.notice, error: s.error })
+      if (step) Object.assign(step, { status: s.status, text: s.text, activity: s.activity && [...s.activity], doing: s.doing && [...s.doing], servedBy: s.servedBy, notice: s.notice, error: s.error })
     })
   })
   if (memory?.length) {
@@ -311,7 +313,7 @@ export async function carryOn(id: string) {
   edit(id, (x) => {
     x.status = "preparing"
     x.error = undefined
-    x.steps.forEach((s, i) => i >= first && Object.assign(s, { status: "waiting", text: "", error: undefined, notice: undefined, activity: undefined }))
+    x.steps.forEach((s, i) => i >= first && Object.assign(s, { status: "waiting", text: "", error: undefined, notice: undefined, activity: undefined, doing: undefined }))
   })
   try {
     const members = await Promise.all(work.map(async (s) => ({ name: s.name, brief: await loadBrief(s.slug) })))

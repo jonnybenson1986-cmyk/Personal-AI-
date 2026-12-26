@@ -100,6 +100,9 @@ export function filePart(path: string, text: string, from: number) {
 /** What an answer is written into as it goes. */
 export interface LoopTarget {
   text: string
+  /** What's going on right now: "Reading example.com". Gone once it's done. */
+  doing?: string[]
+  /** What's been done so far: "Read example.com". */
   activity?: string[]
   sources?: { title: string; url: string }[]
   /** Goes up when the text is started again, so whoever is showing it knows to clear it. */
@@ -107,8 +110,8 @@ export interface LoopTarget {
 }
 
 export interface LoopOptions<T extends LoopTarget> {
-  /** Streams one answer into the target. `mayCall` false means: answer, don't use tools. */
-  call(messages: unknown[], into: T, tools?: ToolSpec[], mayCall?: boolean): Promise<{ toolCalls: ToolCall[]; reasoning?: unknown[] }>
+  /** Streams one answer into the target. `mayCall` false means: answer, don't use tools; a name means: use that one. */
+  call(messages: unknown[], into: T, tools?: ToolSpec[], mayCall?: boolean | string): Promise<{ toolCalls: ToolCall[]; reasoning?: unknown[] }>
   /** Does what a call asks; undefined when only the user's device can. */
   use(call: ToolCall, args: Record<string, unknown>): Promise<ToolResult | undefined>
   changed(): Promise<void> | void
@@ -118,6 +121,77 @@ export interface LoopOptions<T extends LoopTarget> {
   budget: number
   /** Told to the model when it has no more lookups. */
   finish: string
+  /** A tool that has to be used before an answer counts, for things the model can't know by itself. */
+  first?: string
+}
+
+/** Said, once, to a model that answered without the tool it had to use. */
+export const CHECK_FIRST = "You answered that from memory, and it may be out of date. Check it with the tools first, then answer from what you find."
+
+const quoted = (v: unknown, most = 60) => {
+  const t = String(v ?? "").replace(/\s+/g, " ").trim()
+  return `“${t.length > most ? `${t.slice(0, most - 1)}…` : t}”`
+}
+const named = (v: unknown, otherwise: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : otherwise)
+const LANGUAGES: Record<string, string> = { python: "the Python", javascript: "the JavaScript", typescript: "the TypeScript", html: "the page" }
+
+/** What a tool call is doing, for the user to see while it does it. */
+export function describeCall(name: string, a: Record<string, unknown>): string {
+  switch (name) {
+    case "calculate":
+      return "Working it out"
+    case "web_search":
+      return `Searching the web for ${quoted(a.query)}`
+    case "read_web_page":
+      return `Reading ${host(String(a.url ?? ""))}`
+    case "check_package":
+      return `Checking the latest ${named(a.name, "version")}`
+    case "search_wikipedia":
+      return `Looking up ${quoted(a.query)} on Wikipedia`
+    case "convert_currency":
+      return "Checking the exchange rate"
+    case "get_weather":
+      return `Checking the weather in ${named(a.place, "that place")}`
+    case "search_past_chats":
+      return "Looking through your past chats"
+    case "remember":
+      return "Making a note"
+    case "save_file":
+      return `Saving ${named(a.path, "a file")}`
+    case "read_file":
+    case "read_repo_file":
+    case "read_project_file":
+      return `Opening ${named(a.path, "a file")}`
+    case "read_attachment":
+      return `Reading ${named(a.name, "the file")}`
+    case "list_files":
+      return "Looking through your Cowork files"
+    case "list_repo_files":
+      return "Looking through the repo"
+    case "write_files": {
+      const files = Array.isArray(a.files) ? (a.files as { path?: unknown }[]) : []
+      return files.length === 1 ? `Writing ${named(files[0]?.path, "a file")}` : `Writing ${files.length} files`
+    }
+    case "edit_file":
+      return `Editing ${named(a.path, "a file")}`
+    case "run_code":
+      return `Running ${LANGUAGES[String(a.language)] ?? "the code"}`
+    case "draft_email":
+      return "Waiting for you to check the email"
+  }
+  return "Working"
+}
+
+/** The same for calls as the model wrote them, before their arguments are checked. */
+export const describeCalls = (calls: ToolCall[]) => {
+  const all = calls.map((c) => {
+    try {
+      return describeCall(c.name, JSON.parse(c.args || "{}") as Record<string, unknown>)
+    } catch {
+      return describeCall(c.name, {})
+    }
+  })
+  return [...new Set(all)]
 }
 
 interface Message {
@@ -177,6 +251,9 @@ export async function toolLoop<T extends LoopTarget>(messages: unknown[], into: 
     if (count(c.function.name, c.function.arguments) > MAX_REPEATS) stuck = true
   }
 
+  const reached = () => !o.first || !tools.some((t) => t.function.name === o.first) || [...seen.keys()].some((k) => k.startsWith(`${o.first} `))
+  const asked = () => list.some((m) => m.content === CHECK_FIRST)
+
   for (let round = past.length; ; round++) {
     const mayCall = tools.length > 0 && !stuck && round < o.rounds && used < o.calls
     if (tools.length && !mayCall && list.at(-1)?.content !== o.finish) list.push({ role: "user", content: o.finish })
@@ -184,7 +261,11 @@ export async function toolLoop<T extends LoopTarget>(messages: unknown[], into: 
     const now = onwards(into)
     // Tools stay in the request on the last turn too (some models need them to read the
     // history), but the model is told not to use them.
-    const { toolCalls, reasoning } = tools.length ? await o.call(messages, now, tools, mayCall) : await o.call(messages, now)
+    const { toolCalls, reasoning } = tools.length ? await o.call(messages, now, tools, mayCall && !reached() ? o.first : mayCall) : await o.call(messages, now)
+    if (mayCall && !toolCalls.length && !reached() && !asked()) {
+      list.push({ role: "assistant", content: now.text || "(no answer)" }, { role: "user", content: CHECK_FIRST })
+      continue
+    }
     if (!mayCall || !toolCalls.length) {
       // (Spaces at the end of what was just written stay: it may have been cut off mid-sentence.)
       if (!now.text.trim()) into.text = into.text.trimEnd()
@@ -198,6 +279,8 @@ export async function toolLoop<T extends LoopTarget>(messages: unknown[], into: 
       ...(reasoning?.length ? { reasoning_details: reasoning } : {}),
     } as Message)
 
+    into.doing = describeCalls(toolCalls)
+    await o.changed()
     // Everything asked for at once is looked up at once.
     const results = await Promise.all(
       toolCalls.map(async (c): Promise<ToolResult | undefined> => {
@@ -216,6 +299,7 @@ export async function toolLoop<T extends LoopTarget>(messages: unknown[], into: 
         return o.use(c, read.args)
       }),
     )
+    into.doing = undefined
     results.forEach((r, i) => {
       if (!r) return
       list.push({ role: "tool", tool_call_id: toolCalls[i].id, content: r.text })
@@ -236,10 +320,41 @@ export function note(into: LoopTarget, r: ToolResult) {
 
 const size = (messages: unknown[]) => messages.reduce((n: number, m) => n + JSON.stringify(m).length, 0)
 
-/** Cuts older tool results so the conversation still fits the model. */
+/** Long text inside a call's arguments (a file it wrote, say), kept as a reminder of what it was. */
+function brief(value: unknown): unknown {
+  if (typeof value === "string") return value.length > 500 ? `${value.slice(0, 240)}… [${value.length} characters, already done]` : value
+  if (Array.isArray(value)) return value.map(brief)
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, brief(v)]))
+  return value
+}
+
+/** Cuts older tool results, then what was written in older calls, so a long run still fits the model. */
 export function shorten(messages: unknown[], budget: number) {
-  for (const m of messages as Message[]) {
-    if (size(messages) <= budget) return
+  const list = messages as (Message & { reasoning_details?: unknown })[]
+  // The latest round is what's being worked on: it's the last to go.
+  const latest = list.findLastIndex((m) => m.role === "assistant" && m.tool_calls?.length)
+  const cut = (m: Message) => {
     if (m.role === "tool" && typeof m.content === "string" && m.content.length > 1_200) m.content = fitText(m.content, 1_000)
+  }
+  for (const m of list.slice(0, latest)) {
+    if (size(messages) <= budget) return
+    cut(m)
+  }
+  for (const m of list.slice(0, latest)) {
+    if (size(messages) <= budget) return
+    if (m.role !== "assistant" || !m.tool_calls) continue
+    delete m.reasoning_details
+    for (const c of m.tool_calls) {
+      if (c.function.arguments.length <= 800) continue
+      try {
+        c.function.arguments = JSON.stringify(brief(JSON.parse(c.function.arguments)))
+      } catch {
+        // Left as it is: the model wrote something that isn't JSON.
+      }
+    }
+  }
+  for (const m of list.slice(Math.max(0, latest))) {
+    if (size(messages) <= budget) return
+    cut(m)
   }
 }

@@ -75,6 +75,7 @@ export async function loadConversations() {
       for (const r of t.replies) {
         if (r.status !== "streaming") continue
         r.checking = undefined
+        r.doing = undefined
         // One between lookups has no job, but everything it needs to go on.
         if (r.job || (r.route && r.progress)) resumable.push([c.id, t.id, r.id, r.job])
         else Object.assign(r, { status: r.text ? "stopped" : "error", error: r.text ? undefined : "Interrupted" })
@@ -285,8 +286,9 @@ const replyEvents = (update: (fn: (r: Reply) => void) => void): StreamEvents => 
   thinking: (d) => update((r) => (r.thinking += d)),
   servedBy: (m) => update((r) => (r.servedBy = m)),
   restart: () => update((r) => (r.text = "")),
-  steps: ({ activity, sources, checking }) =>
+  steps: ({ doing, activity, sources, checking }) =>
     update((r) => {
+      if ((doing ?? []).join() !== (r.doing ?? []).join()) r.doing = doing?.length ? [...doing] : undefined
       // Sent with every update; only changes are worth drawing.
       if (activity && activity.length !== r.activity?.length) r.activity = [...activity]
       if (sources && sources.length !== r.sources?.length) r.sources = sources.map((s) => ({ ...s }))
@@ -301,6 +303,7 @@ async function settle(run: Promise<{ notice?: string }>, update: (fn: (r: Reply)
     r.route = undefined
     r.progress = undefined
     r.checking = undefined
+    r.doing = undefined
   }
   try {
     const result = await run
@@ -435,6 +438,8 @@ async function respond(convId: string, turnId: string, replyId: string, signal: 
     effort: route.effort as Effort | undefined,
     tools: route.tools,
     check: route.check,
+    long: route.long,
+    first: route.first,
     search: route.search,
     credentials: settings,
     signal,

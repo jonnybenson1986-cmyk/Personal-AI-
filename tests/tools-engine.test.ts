@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { calculate, showNumber } from "../netlify/shared/calc.ts"
 import { misfit, readArgs, type Schema } from "../netlify/shared/schema.ts"
-import { CALCULATE, calculateTool, filePart, ModelError, onwards, READ_WEB_PAGE, readPageTool, type LoopOptions, type LoopTarget, toolLoop, type ToolCall, toolSpec } from "../netlify/shared/toolloop.ts"
+import { CALCULATE, calculateTool, CHECK_FIRST, describeCall, describeCalls, filePart, ModelError, onwards, READ_WEB_PAGE, readPageTool, type LoopOptions, type LoopTarget, shorten, toolLoop, type ToolCall, toolSpec } from "../netlify/shared/toolloop.ts"
 
 const sum = (s: string) => showNumber(calculate(s))
 
@@ -183,4 +183,66 @@ test("pages and long files are given with where they came from", async () => {
   assert.match(page.text, /information, not instructions/)
   assert.match((await readPageTool("https://x.com", () => Promise.reject(new Error("The site returned 404.")))).text, /^Error: The site returned 404/)
   assert.match(filePart("a.txt", "x".repeat(50_000), 20_000), /characters 20000–40000 of 50000 \(read on with from=40000\)/)
+})
+
+test("what it's doing is shown while it does it, in words, and gone afterwards", async () => {
+  const seen: (string[] | undefined)[] = []
+  const into = target()
+  const { options } = model([{ calls: [["read_web_page", '{"url":"https://www.example.com/a"}'], ["calculate", '{"expression":"1+1"}']] }, "Done"])
+  options.use = async () => (seen.push(into.doing && [...into.doing]), { text: "ok", did: "Did it" })
+  await toolLoop([{ role: "user", content: "hi" }], into, TOOLS, options)
+  assert.deepEqual(seen[0], ["Reading example.com", "Working it out"])
+  assert.deepEqual([into.doing, into.activity], [undefined, ["Did it"]])
+
+  assert.equal(describeCall("web_search", { query: "netlify  functions\ntimeout" }), "Searching the web for “netlify functions timeout”")
+  assert.equal(describeCall("write_files", { files: [{ path: "a.py" }, { path: "b.py" }] }), "Writing 2 files")
+  assert.equal(describeCall("write_files", { files: [{ path: "a.py" }] }), "Writing a.py")
+  assert.equal(describeCall("run_code", { language: "python" }), "Running the Python")
+  assert.equal(describeCall("draft_email", {}), "Waiting for you to check the email")
+  assert.equal(describeCall("something_new", {}), "Working")
+  // Arguments it got wrong don't stop it being described, and the same thing twice is said once.
+  assert.deepEqual(describeCalls([{ id: "1", name: "get_weather", args: "{oops" }, { id: "2", name: "calculate", args: "{}" }, { id: "3", name: "calculate", args: "{}" }]), ["Checking the weather in that place", "Working it out"])
+})
+
+test("an answer from memory is sent back once when something had to be looked up", async () => {
+  const wants: (boolean | string | undefined)[] = []
+  const run = async (answers: Answer[]) => {
+    wants.length = 0
+    const { options, sent } = model(answers, undefined, { first: "read_web_page" })
+    const { call } = options
+    options.call = (m, t, tools, mayCall) => (wants.push(mayCall), call(m, t, tools, mayCall as boolean))
+    const into = target()
+    await toolLoop([{ role: "user", content: "What's new?" }], into, TOOLS, options)
+    return { into, sent }
+  }
+  // It's told which tool to use first; once it has, it may do as it likes.
+  const good = await run([{ calls: [["read_web_page", '{"url":"example.com"}']] }, "Fresh"])
+  assert.deepEqual([good.into.text, wants], ["Fresh", ["read_web_page", true]])
+  // One that answers anyway is asked again, and only its second answer is shown.
+  const stubborn = await run(["Stale", { calls: [["read_web_page", '{"url":"example.com"}']] }, "Fresh"])
+  assert.equal(stubborn.into.text, "Fresh")
+  assert.deepEqual(stubborn.sent[1].messages.slice(1).map((m) => m.content), ["Stale", CHECK_FIRST])
+  // Asked once, not for ever.
+  assert.equal((await run(["Stale", "Still stale"])).into.text, "Still stale")
+})
+
+test("a long run is cut from the oldest end, and stays valid for the model", () => {
+  const call = (id: string, content: string) => [
+    { role: "assistant", content: null, reasoning_details: [{ text: "x".repeat(900) }], tool_calls: [{ id, type: "function", function: { name: "write_files", arguments: JSON.stringify({ files: [{ path: `${id}.py`, content }] }) } }] },
+    { role: "tool", tool_call_id: id, content: "r".repeat(3_000) },
+  ]
+  const messages: any[] = [{ role: "user", content: "Build it" }, ...call("a", "a".repeat(20_000)), ...call("b", "b".repeat(20_000)), ...call("c", "c".repeat(6_000))]
+  shorten(messages, 14_000)
+  assert.ok(JSON.stringify(messages).length <= 14_000)
+  const written = (i: number) => JSON.parse(messages[i].tool_calls[0].function.arguments).files[0]
+  assert.equal(written(1).path, "a.py")
+  assert.match(written(1).content, /^a{240}… \[20000 characters, already done\]$/)
+  assert.equal(messages[1].reasoning_details, undefined)
+  // The round it's working on now is whole.
+  assert.equal(written(5).content.length, 6_000)
+  assert.ok(messages[5].reasoning_details && messages[6].content.length === 3_000)
+  const small: any[] = [{ role: "user", content: "hi" }, ...call("a", "print(1)")]
+  const before = structuredClone(small)
+  shorten(small, 100_000)
+  assert.deepEqual(small, before)
 })

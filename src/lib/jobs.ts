@@ -27,6 +27,8 @@ export interface JobStart {
     effort?: Effort
     tools?: ToolSpec[]
     check?: boolean
+    long?: boolean
+    first?: string
     search?: boolean
     context?: number
     team?: Team
@@ -73,6 +75,7 @@ interface Progress {
   steps?: TeamStep[]
   memory?: string[]
   rev?: number
+  doing?: string[]
   activity?: string[]
   sources?: { title: string; url: string }[]
   checking?: boolean
@@ -167,7 +170,7 @@ export async function followJob(id: string, events: StreamEvents, signal: AbortS
         rev = p.rev ?? 0
         events.restart?.()
       }
-      events.steps?.({ activity: p.activity, sources: p.sources, checking: !!p.checking })
+      events.steps?.({ doing: p.doing, activity: p.activity, sources: p.sources, checking: !!p.checking })
       if (p.text) events.text(p.text)
       text = p.textLength
       thinking = p.thinkingLength

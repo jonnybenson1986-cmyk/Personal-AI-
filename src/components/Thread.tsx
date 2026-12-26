@@ -75,7 +75,19 @@ function ReplyView(props: { reply: Reply; last: boolean; convId: string; compare
           </For>
         </ul>
       </Show>
-      <Show when={r().status === "streaming" && !r().text && (!r().thinking || !!r().activity?.length)}>
+      <Show when={r().doing?.length}>
+        <ul class="steps-taken now" role="status">
+          <For each={r().doing}>
+            {(d) => (
+              <li>
+                <span class="doing-dot" aria-hidden="true" />
+                <span class="shimmer">{d}…</span>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={r().status === "streaming" && !r().text && !r().doing?.length && (!r().thinking || !!r().activity?.length)}>
         <div class="typing" aria-label="Waiting for response">
           <span />
           <span />

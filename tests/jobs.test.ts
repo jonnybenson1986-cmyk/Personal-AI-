@@ -317,7 +317,10 @@ test("how a reply is to be made is checked before it starts, and kept with the r
     assert.match(json.error.message, why)
   }
   assert.equal(data.size, 0)
-  const asked = { models: ["openrouter/free", "z-ai/glm-5.3:free"], effort: "high", tools: [lookup], check: true, search: true, context: 128_000 }
+  const asked = { models: ["openrouter/free", "z-ai/glm-5.3:free"], effort: "high", tools: [lookup], check: true, long: true, first: "convert_currency", search: true, context: 128_000 }
+  // A tool that has to come first must be one of those on offer.
+  assert.equal(((await start({ tools: [lookup], first: "fly" })).json.id && (data.get([...data.keys()].find((k) => k.startsWith("input/"))!) as any)).first, undefined)
+  data.clear()
   const { json } = await start({ ...asked, something: "else" })
   assert.deepEqual(data.get(`input/${json.id}`), { ...input, reasoning: false, ...asked })
 })

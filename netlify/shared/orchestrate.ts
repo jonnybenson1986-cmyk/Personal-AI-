@@ -18,6 +18,8 @@ export interface TeamStep {
   status: "waiting" | "running" | "done" | "error"
   text: string
   thinking: string
+  /** What it's doing right now. */
+  doing?: string[]
   /** What it did along the way: "Read example.com", "Opened notes.md". */
   activity?: string[]
   servedBy?: string
@@ -27,7 +29,7 @@ export interface TeamStep {
 
 export interface TeamDeps {
   /** Streams one answer into the step's text and thinking, and gives any tool calls. Throws ModelError. */
-  call(messages: unknown[], into: TeamStep, tools?: ToolSpec[], mayCall?: boolean, shape?: Shape): Promise<{ toolCalls: ToolCall[]; reasoning?: unknown[] }>
+  call(messages: unknown[], into: TeamStep, tools?: ToolSpec[], mayCall?: boolean | string, shape?: Shape): Promise<{ toolCalls: ToolCall[]; reasoning?: unknown[] }>
   /** A web page as text. Without it, agents aren't offered the page reader. */
   readPage?(url: string): Promise<string>
   /** Something changed that's worth saving straight away. */

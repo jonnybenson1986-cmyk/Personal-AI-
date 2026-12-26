@@ -4265,3 +4265,31 @@ button.specialist-tag:hover {
 .pick-team .button {
   flex-shrink: 0;
 }
+
+/* What it's doing right now */
+
+.steps-taken.now {
+  margin-top: 0;
+}
+
+.doing-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin: 6px 3px 0;
+  border-radius: 50%;
+  background: var(--accent-ai);
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doing-dot {
+    animation: none;
+  }
+}
