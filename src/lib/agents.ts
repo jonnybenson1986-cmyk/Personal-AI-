@@ -1,6 +1,6 @@
-// The Agency's agents (github.com/msitarzewski/agency-agents, MIT): reading their files and
-// finding them in the roster. Pure functions, used by scripts/import-agents.ts and the app,
-// unit tested.
+// The app's agents, from The Agency (github.com/msitarzewski/agency-agents) and ECC
+// (github.com/affaan-m/ECC), both MIT: reading their files and finding them in the roster. Pure
+// functions, used by the import scripts and the app, unit tested.
 
 export interface AgentInfo {
   /** File name without .md, unique across the roster, e.g. "engineering-code-reviewer". */
@@ -17,13 +17,22 @@ export interface AgentInfo {
   keywords?: string[]
 }
 
+/** The division for ECC's agents, which are for work on code. Their slugs start with it. */
+export const ECC = "ecc"
+
 export interface Division {
   label: string
   color: string
 }
 
+interface Source {
+  repo: string
+  commit: string
+  license: string
+}
+
 export interface AgentIndex {
-  source: { repo: string; commit: string; license: string }
+  source: Source & { also?: (Source & { division: string })[] }
   divisions: Record<string, Division>
   agents: AgentInfo[]
 }

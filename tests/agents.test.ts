@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { test } from "node:test"
-import { type AgentIndex, agentInfo, parseAgentFile, searchAgents, TEAMS, toolNotes } from "../src/lib/agents.ts"
+import { type AgentIndex, agentInfo, ECC, parseAgentFile, searchAgents, TEAMS, toolNotes } from "../src/lib/agents.ts"
 import { MAX_MEMBERS, readTeam, REPORT_FORMAT, teamMessages, workingRules } from "../netlify/shared/team.ts"
 
 test("agent files: front matter with plain, quoted and block values, then the brief", () => {
@@ -46,6 +46,16 @@ test("the imported roster is complete: every agent has its brief, and ready-made
     assert.ok(index.divisions[a.division], a.slug)
     assert.ok(existsSync(`public/agents/${a.slug}.md`), a.slug)
   }
+  // ECC's: all there, credited, and without the parts that only make sense in Claude Code.
+  const ecc = index.agents.filter((a) => a.division === ECC)
+  assert.equal(ecc.length, readdirSync(".claude/agents").length)
+  assert.deepEqual(index.source.also?.map((s) => [s.division, s.license]), [[ECC, "MIT"]])
+  assert.match(readFileSync("public/agents/LICENSE.md", "utf8"), /Affaan Mustafa/)
+  for (const a of ecc) {
+    assert.doesNotMatch(a.description, /PROACTIVELY|MUST BE USED/, a.slug)
+    assert.doesNotMatch(readFileSync(`public/agents/${a.slug}.md`, "utf8"), /Prompt Defense|Do not output executable/, a.slug)
+  }
+  assert.equal(new Set(index.agents.map((a) => a.name)).size, index.agents.length, "two agents share a name")
   for (const t of TEAMS) {
     assert.ok(t.slugs.length <= MAX_MEMBERS)
     for (const s of t.slugs) assert.ok(index.agents.some((a) => a.slug === s), `${t.name}: ${s}`)

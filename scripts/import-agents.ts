@@ -9,6 +9,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { basename, join } from "node:path"
 import { type AgentIndex, type AgentInfo, agentInfo, type Division } from "../src/lib/agents.ts"
 import { addKeywords } from "./agent-keywords.ts"
+import { addEccAgents } from "./ecc-agents.ts"
 
 const source = process.argv[2]
 if (!source) throw new Error("Usage: node --experimental-strip-types scripts/import-agents.ts <path to agency-agents clone>")
@@ -53,4 +54,6 @@ writeFileSync(
   join(out, "LICENSE.md"),
   `The agents in this folder come from The Agency (https://github.com/msitarzewski/agency-agents),\ncommit ${commit}, under the MIT License:\n\n${readFileSync(join(source, "LICENSE"), "utf8")}`,
 )
+// The folder was made afresh, so ECC's go back in.
+addEccAgents(out)
 console.log(`Imported ${agents.length} agents in ${Object.keys(kept).length} divisions from ${commit.slice(0, 7)}.`)
