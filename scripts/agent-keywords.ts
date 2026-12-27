@@ -5,7 +5,7 @@
 //   node --experimental-strip-types scripts/agent-keywords.ts
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import type { AgentIndex } from "../src/lib/agents.ts"
+import { type AgentIndex, ECC } from "../src/lib/agents.ts"
 import { stem, terms } from "../src/lib/specialists.ts"
 
 const PER_AGENT = 36
@@ -17,7 +17,9 @@ const GENERIC = new Set(
 export function addKeywords(dir: string) {
   const file = join(dir, "index.json")
   const index = JSON.parse(readFileSync(file, "utf8")) as AgentIndex
-  const words = index.agents.map((a) => {
+  // ECC's are brought in by name (src/lib/specialists.ts), so they don't need any.
+  const agents = index.agents.filter((a) => a.division !== ECC)
+  const words = agents.map((a) => {
     // Code samples are about syntax, not about the job.
     const brief = readFileSync(join(dir, `${a.slug}.md`), "utf8").replace(/^(```+|~~~+)[\s\S]*?^\1[^\n]*$/gm, " ")
     const counts = new Map<string, { n: number; as: string }>()
@@ -32,17 +34,17 @@ export function addKeywords(dir: string) {
   })
   const spread = new Map<string, number>()
   for (const counts of words) for (const t of counts.keys()) spread.set(t, (spread.get(t) ?? 0) + 1)
-  index.agents.forEach((a, i) => {
+  agents.forEach((a, i) => {
     a.keywords = [...words[i]]
       // Twice at least, and not something half the roster talks about.
-      .filter(([t, c]) => c.n >= 2 && spread.get(t)! <= index.agents.length * 0.25)
-      .map(([t, c]) => ({ as: c.as, score: (1 + Math.log(c.n)) * Math.log(index.agents.length / spread.get(t)!) }))
+      .filter(([t, c]) => c.n >= 2 && spread.get(t)! <= agents.length * 0.25)
+      .map(([t, c]) => ({ as: c.as, score: (1 + Math.log(c.n)) * Math.log(agents.length / spread.get(t)!) }))
       .sort((x, y) => y.score - x.score)
       .slice(0, PER_AGENT)
       .map((k) => k.as)
   })
   writeFileSync(file, JSON.stringify(index))
-  return index.agents.length
+  return agents.length
 }
 
 if (process.argv[1]?.endsWith("agent-keywords.ts")) console.log(`Keywords added for ${addKeywords(join(import.meta.dirname, "..", "public", "agents"))} agents.`)

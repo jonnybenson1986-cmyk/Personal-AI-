@@ -1,0 +1,8 @@
+{
+  "name": "ecc",
+  "version": "2.2.3",
+  "private": true,
+  "license": "MIT",
+  "type": "commonjs",
+  "description": "ECC's scripts are CommonJS and the app is ES modules, so this folder says so. See ecc/README.md."
+}

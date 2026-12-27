@@ -160,7 +160,7 @@ export function App() {
                   <h1>{chatPersona() ? `Chat with ${chatPersona()!.name}` : "What's on your mind?"}</h1>
                   <Show when={chatPersona()}>
                     <p class="muted small-text">
-                      The agent's brief from The Agency guides this chat.{" "}
+                      The agent's brief guides this chat.{" "}
                       <button class="link-button" onClick={() => setChatPersona(undefined)}>
                         Chat normally
                       </button>

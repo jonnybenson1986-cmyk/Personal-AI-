@@ -1,9 +1,9 @@
-// Which of The Agency's specialists suits a request, in any part of the app. It's worked out on
+// Which of the app's specialists suits a request, in any part of the app. It's worked out on
 // this device from the words used and what each agent covers, so it costs no AI request. When
 // nobody clearly fits, nobody is picked: the wrong specialist is worse than none. Pure, unit
 // tested against a list of real-looking requests (tests/specialists.test.ts).
 import { fitText } from "../../netlify/shared/team.ts"
-import type { AgentInfo } from "./agents.ts"
+import { type AgentInfo, ECC } from "./agents.ts"
 
 export type Area = "chat" | "code" | "design" | "cowork" | "image" | "video" | "audio"
 
@@ -220,6 +220,56 @@ export function stem(word: string) {
 
 export const terms = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}+#]*/gu) ?? []).filter((w) => (w.length > 2 || /^(ai|ui|ux|hr|pr|qa|c#|go|r)$/.test(w)) && !COMMON.has(w)).map(stem)
 
+/**
+ * ECC's agents go deep on one language or job. They're brought in only when that's what is asked,
+ * and otherwise stay out of the way: each language, who reviews it, and who fixes it when it won't
+ * build. The more particular ones come first ("Django" is Python too).
+ */
+const LANGUAGES: [RegExp, review: string, build?: string][] = [
+  [/\bpytorch|\btorch\b|\bcuda\b/, "ecc-mle-reviewer", "ecc-pytorch-build-resolver"],
+  [/\bdjango\b/, "ecc-django-reviewer", "ecc-django-build-resolver"],
+  [/\bfast ?api\b/, "ecc-fastapi-reviewer"],
+  [/\b(flutter|dart)\b/, "ecc-flutter-reviewer", "ecc-dart-build-resolver"],
+  [/\b(gdscript|godot)\b/, "ecc-gdscript-reviewer"],
+  [/\b(harmony ?os|ark(ts|ui))\b/, "ecc-harmonyos-app-resolver", "ecc-harmonyos-app-resolver"],
+  [/\b(vue|nuxt)(\.?js)?\b/, "ecc-vue-reviewer"],
+  [/\b(react|next\.?js|jsx|tsx)\b(?! native)/, "ecc-react-reviewer", "ecc-react-build-resolver"],
+  [/\b(rust|cargo|borrow checker)\b/, "ecc-rust-reviewer", "ecc-rust-build-resolver"],
+  [/\b(golang|go (code|program|module|function|service|build)|go\.mod)\b|\bin go\b(?! (to|for|with))/, "ecc-go-reviewer", "ecc-go-build-resolver"],
+  [/\bkotlin\b/, "ecc-kotlin-reviewer", "ecc-kotlin-build-resolver"],
+  [/\b(swift|swiftui|xcode)\b/, "ecc-swift-reviewer", "ecc-swift-build-resolver"],
+  [/\bc\+\+|\bcpp\b|\bcmake\b/, "ecc-cpp-reviewer", "ecc-cpp-build-resolver"],
+  [/\bc#|\bcsharp\b|\.net\b/, "ecc-csharp-reviewer"],
+  [/\bf#|\bfsharp\b/, "ecc-fsharp-reviewer"],
+  [/\b(ruby|rails)\b/, "ecc-ruby-reviewer"],
+  [/\b(php|laravel)\b/, "ecc-php-reviewer"],
+  [/\b(java|spring boot|quarkus|maven|gradle)\b/, "ecc-java-reviewer", "ecc-java-build-resolver"],
+  [/\b(typescript|javascript|node\.?js)\b/, "ecc-typescript-reviewer", "ecc-build-error-resolver"],
+  [/\bpython\b/, "ecc-python-reviewer"],
+  [/\b(postgres(ql)?|sql)\b/, "ecc-database-reviewer"],
+]
+const REVIEWING = /\b(review|critique|audit|look (at|over)|check)\b.*\b(code|function|class|component|script|app|project|service|quer(y|ies)|schema|program|pull request|pr|file)s?\b/
+const WONT_BUILD = /\b(won'?t|doesn'?t|does not|can'?t|not|fail(s|ed|ing)? to) (build|compil(e|ing)|link)\b|\b(build|compil(e|er|ation)|linker|type|borrow checker|gradle|cargo|cmake|xcode|migration) (error|fail(s|ed|ure|ing)?|issue|problem)s?\b/
+
+/** Jobs of ECC's that nobody else in the roster has. */
+const PARTICULAR: [RegExp, string][] = [
+  [/\b(home ?lab|pi-?hole|home (network|server|vpn)|wireguard|vlans?\b.*\bhome|home\b.*\bvlans?)\b/, "ecc-homelab-architect"],
+  [/\b(router|switch|firewall|cisco|juniper) config(uration)?s?\b/, "ecc-network-config-reviewer"],
+  [/\b(dead|unused|duplicated?) code\b/, "ecc-refactor-cleaner"],
+  [/\b(swallow(ed|ing|s)?|silent(ly)?)\b.*\b(error|exception)s?\b|\b(error|exception)s?\b.*\bswallow(ed|ing)?\b|\bfail(s|ing)? silently\b/, "ecc-silent-failure-hunter"],
+  [/\b(rag|retrieval[- ]augmented)\b.*\b(pipeline|chatbot|chunk\w*|embedding\w*|retriev\w*)\b/, "ecc-rag-pipeline-reviewer"],
+  [/\b(tdd|test[- ]driven|writ(e|ing) (the )?tests? first)\b/, "ecc-tdd-guide"],
+  [/\bopen[- ]?sourc(e|ing) (my|this|the|our)\b/, "ecc-opensource-packager"],
+]
+
+/** Which of ECC's agents is asked for by its language or job, if any. */
+function particular(text: string): string | undefined {
+  const broken = WONT_BUILD.test(text)
+  if (broken || REVIEWING.test(text))
+    for (const [language, review, build] of LANGUAGES) if (language.test(text)) return broken ? build : review
+  return PARTICULAR.find(([pattern]) => pattern.test(text))?.[1]
+}
+
 interface Entry {
   agent: AgentInfo
   weights: Map<string, number>
@@ -248,15 +298,18 @@ function library(agents: AgentInfo[]): Library {
     add(agent.name, 3)
     return { agent, weights }
   })
+  // ECC's aren't found by their words, so they don't count towards how common a word is.
+  const byWords = entries.filter((e) => e.agent.division !== ECC)
   const counts = new Map<string, number>()
-  for (const e of entries) for (const t of e.weights.keys()) counts.set(t, (counts.get(t) ?? 0) + 1)
-  const telling = new Map([...counts].map(([t, n]) => [t, Math.log(1 + (entries.length - n + 0.5) / (n + 0.5))]))
+  for (const e of byWords) for (const t of e.weights.keys()) counts.set(t, (counts.get(t) ?? 0) + 1)
+  const telling = new Map([...counts].map(([t, n]) => [t, Math.log(1 + (byWords.length - n + 0.5) / (n + 0.5))]))
   const made = { entries, bySlug: new Map(agents.map((a) => [a.slug, a])), telling }
   libraries.set(agents, made)
   return made
 }
 
-/** What an everyday phrase is worth beside matching words. */
+/** What asking for a language or job by name is worth, and an everyday phrase, beside matching words. */
+const NAMED = 60
 const ASKED = 30
 const BROADLY = 20
 const MOST_FOR_A_WORD = 9
@@ -269,10 +322,12 @@ const AHEAD = 1.12
 export function rankSpecialists(agents: AgentInfo[], request: string, area: Area): Match[] {
   const { entries, telling } = library(agents)
   const scope = SCOPES[area]
-  const works = (a: AgentInfo) => !scope.divisions || scope.divisions.includes(a.division) || !!scope.also?.includes(a.slug)
   const text = request.slice(0, 1_500).toLowerCase().replace(/’/g, "'")
+  // Work on code only: a poster about Rust is still a poster.
+  const named = area === "chat" || area === "code" || area === "cowork" ? particular(text) : undefined
+  const works = (a: AgentInfo) => (a.division === ECC ? a.slug === named : !scope.divisions || scope.divisions.includes(a.division) || !!scope.also?.includes(a.slug))
 
-  const asked = new Map<string, number>()
+  const asked = new Map<string, number>(named ? [[named, NAMED]] : [])
   for (const [table, worth] of [[ASKS, ASKED], [SUBJECTS, BROADLY]] as const)
     for (const [pattern, ...slugs] of table) if (pattern.test(text)) slugs.forEach((slug, i) => asked.set(slug, Math.max(asked.get(slug) ?? 0, worth * (1 - 0.15 * i))))
 
@@ -287,7 +342,7 @@ export function rankSpecialists(agents: AgentInfo[], request: string, area: Area
         if (!weight) continue
         matched++
         // No single word settles it: "booking" isn't about books.
-        score += Math.min(MOST_FOR_A_WORD, weight * telling.get(w)!)
+        score += Math.min(MOST_FOR_A_WORD, weight * (telling.get(w) ?? 0))
       }
       // One word in common is chance; several about the same thing aren't.
       if (matched < 2) score *= 0.6
@@ -314,7 +369,7 @@ export function pickSpecialist(agents: AgentInfo[], request: string, area: Area,
 }
 
 /** The order work goes in, by division: find out, plan, design, build, check, then tell people. */
-const STAGE: Record<string, number> = { academic: 0, research: 0, product: 0, healthcare: 0, finance: 1, specialized: 1, "project-management": 1, design: 2, engineering: 3, "game-development": 3, gis: 3, "spatial-computing": 3, security: 4, testing: 4, sales: 5, marketing: 5, "paid-media": 5, support: 5 }
+const STAGE: Record<string, number> = { academic: 0, research: 0, product: 0, healthcare: 0, finance: 1, specialized: 1, "project-management": 1, design: 2, engineering: 3, "game-development": 3, gis: 3, "spatial-computing": 3, security: 4, testing: 4, [ECC]: 4, sales: 5, marketing: 5, "paid-media": 5, support: 5 }
 
 /** Up to `most` people for a job, each bringing something the others don't, in the order they'd work. */
 export function pickTeam(agents: AgentInfo[], task: string, most = 3): AgentInfo[] {

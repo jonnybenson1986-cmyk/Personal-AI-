@@ -11,7 +11,7 @@ A personal AI chat, coding, design and media app that runs on **free open models
   - **Builds projects of several files** and goes on working on them as you talk. Each change is shown as a diff; **Preview** the site, **Download ZIP**, take the changes as a patch, save them to Cowork or push them to GitHub.
   - **Drafts emails** for you to read, change and send. **Nothing is sent without your tap.**
   - Also exact sums and dates, Wikipedia, exchange rates, the weather, package versions, your past chats, the connected repo, and your Cowork files when you allow it.
-- **The right specialist for each thing.** The best-suited of the 283 agents below takes on each request in Chat, Code, Design, Cowork and the Improve buttons, with their name beside the work. Choose one yourself, or none, from the **+** menu or by tapping the name; turn it off in **Settings → Specialists**.
+- **The right specialist for each thing.** The best-suited of the 355 agents below takes on each request in Chat, Code, Design, Cowork and the Improve buttons, with their name beside the work. Choose one yourself, or none, from the **+** menu or by tapping the name; turn it off in **Settings → Specialists**.
 - **Memory:** it keeps short notes about you (your shop, how you like things done) and uses them in later chats. See, add and forget them in **Settings → Memory**, or turn it off.
 - **Compare side by side:** send one message to two models at once, with **Compare** in the message box (on a phone, it's in the model menu).
 - **The + menu** adds context and tools to a message:
@@ -38,7 +38,7 @@ A personal AI chat, coding, design and media app that runs on **free open models
 - **Video:** describe a short scene, or start (and end) on a picture, and choose the length, shape, size and sound. It shows about what it costs, and asks first above $1. Videos take a minute or more and are made on OpenRouter, so you can close the app and collect them within a day. Play, download, reuse the settings, or **Continue this scene** from the last frame.
 - **Audio** editor: open a file or record from the microphone, select on the waveform, then keep or delete the selection, fade in/out, change volume, normalize, mute, reverse, speed up or slow down, insert silence, make mono, and append recordings; undo/redo; export WAV. AI: **speech to text** of any length (long recordings go in parts, cut where it's quiet) and **text to speech** with free voices, and many more once paid models are unlocked. (OpenRouter needs at least $0.50 of credit on the account for some audio, even with a free model.)
 - **Improve** beside a prompt box rewrites a rough idea as a fuller prompt for that tool, with a way back to yours.
-- **Agents:** the 283 specialist agents of [The Agency](https://github.com/msitarzewski/agency-agents) (MIT), in 18 divisions from Engineering and Design to Marketing, Sales, Security and Finance.
+- **Agents:** 355 specialist agents: 283 from [The Agency](https://github.com/msitarzewski/agency-agents), in 18 divisions from Engineering and Design to Marketing, Sales, Security and Finance, and 72 for coding from [ECC](https://github.com/affaan-m/ECC) (both MIT). ECC's are brought in for you when you name a language they know ("review my Rust code", "my Kotlin project won't build") or a job only they do (a home network, dead code, swallowed errors); choose any of them yourself at any time.
   - Search them, read any agent's full brief, and give a task to one agent or a team of up to 6 who work in order, each building on the reports before (ready-made teams: Landing page sprint, Code review, Idea to plan, Social campaign).
   - **Plan → work → check:** a Planner sets out who does what, the agents work through it, and a Checker compares the result with the task and sends it back once if something's missing. It uses 2 to 4 more AI requests; untick **Plan first, check the result** to skip it.
   - **Tools:** while they work, agents can search the web (when the site has a search key), open pages and your Cowork files (tick **Include Cowork files**), and keep notes. Each step shows what it did. Files they write can be saved to Cowork in one tap.
@@ -205,7 +205,8 @@ Browser (SolidJS PWA)
 | `netlify/shared/addresses.ts` | Which addresses the AI may open (unit tested) |
 | `netlify/shared/passcode.ts` | The passcode for paid models: signed device passes, limits on wrong guesses (unit tested) |
 | `netlify/shared/jobs.ts`, `netlify/functions/run-job.mts` | Replies that run on the server and keep going when the app is closed (unit tested) |
-| `public/agents/`, `scripts/import-agents.ts` | The Agency's agents (roster and briefs, MIT; see `public/agents/LICENSE.md`) and the script that imports them |
+| `public/agents/`, `scripts/import-agents.ts`, `scripts/ecc-agents.ts` | The agents (roster and briefs, MIT; see `public/agents/LICENSE.md`) and the scripts that import them from The Agency and ECC |
+| `CLAUDE.md`, `.claude/` | Rules and tools for coding sessions on this project with Claude Code: ECC's agents, skills, commands and hooks (MIT; `.claude/ecc/README.md`). Not part of the site |
 | `netlify/shared/team.ts`, `netlify/shared/orchestrate.ts` | Agents' prompts; running a team: plan, work with tools, check, fixes, limits (unit tested) |
 | `src/lib/agents.ts`, `src/lib/agency.ts`, `src/lib/memory.ts`, `src/components/agents/` | Agents screen: roster search, tasks, teams, reports and memory (unit tested) |
 | `src/lib/jobs.ts` | Starts server replies and follows their progress |
@@ -246,7 +247,7 @@ On iPhone, Download buttons in the home-screen app open the share sheet (Save to
 
 ## Updating the agents
 
-The agents are files in `public/agents/`, made from The Agency's repository by a script that reads them as data:
+The agents are files in `public/agents/`, made from The Agency's repository by a script that reads them as data, with ECC's added from `.claude/agents/`:
 
 ```bash
 git clone --depth 1 https://github.com/msitarzewski/agency-agents /tmp/agency-agents

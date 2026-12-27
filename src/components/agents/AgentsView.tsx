@@ -56,7 +56,7 @@ export default function AgentsView(props: { onMenu: () => void }) {
       </header>
       <div class="tabs-row omni-tabs" role="tablist">
         <button role="tab" aria-selected={tab() === "agency"} classList={{ on: tab() === "agency" }} onClick={() => setTab("agency")}>
-          The Agency
+          Agents
         </button>
         <button role="tab" aria-selected={tab() === "tasks"} classList={{ on: tab() === "tasks" }} onClick={() => setTab("tasks")}>
           Tasks & reports{agency.tasks.length ? ` (${agency.tasks.length})` : ""}
@@ -69,7 +69,11 @@ export default function AgentsView(props: { onMenu: () => void }) {
             <a href="https://github.com/msitarzewski/agency-agents" target="_blank" rel="noopener">
               The Agency
             </a>{" "}
-            (MIT). Pick one, or a team of up to {MAX_MEMBERS} who work in order, and give them a task. They plan it, do it, check it and report back, and keep going on the
+            and{" "}
+            <a href="https://github.com/affaan-m/ECC" target="_blank" rel="noopener">
+              ECC
+            </a>{" "}
+            (both MIT). Pick one, or a team of up to {MAX_MEMBERS} who work in order, and give them a task. They plan it, do it, check it and report back, and keep going on the
             server when you close the app. In Chat, Code, Design and the other areas, the best-suited one is brought in for you.
           </p>
           <form
@@ -379,7 +383,7 @@ function Tasks(props: { onAgency: () => void }) {
         <div class="cw-empty">
           <IconBot />
           <h3>No tasks yet</h3>
-          <p class="muted">Pick an agent or a team in The Agency, give them a task, and their reports appear here.</p>
+          <p class="muted">Pick an agent or a team, give them a task, and their reports appear here.</p>
           <button class="button primary" onClick={props.onAgency}>
             Browse agents
           </button>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { test } from "node:test"
-import type { AgentIndex } from "../src/lib/agents.ts"
+import { type AgentIndex, ECC } from "../src/lib/agents.ts"
 import { type Area, condenseBrief, pickSpecialist, pickTeam, rankSpecialists, specialistRules, stem } from "../src/lib/specialists.ts"
 
 const { agents } = JSON.parse(readFileSync("public/agents/index.json", "utf8")) as AgentIndex
@@ -137,7 +137,7 @@ test("everyone named for a kind of request exists, and every agent has keywords 
   const named = [...table.matchAll(/"([a-z0-9]+(?:-[a-z0-9]+)+)"/g)].map((m) => m[1]).filter((s) => !["game-development", "spatial-computing"].includes(s))
   assert.ok(named.length > 120)
   assert.deepEqual(named.filter((s) => !slugs.has(s)), [])
-  assert.deepEqual(agents.filter((a) => (a.keywords?.length ?? 0) < 8 || !existsSync(`public/agents/${a.slug}.md`)).map((a) => a.slug), [])
+  assert.deepEqual(agents.filter((a) => (a.division !== ECC && (a.keywords?.length ?? 0) < 8) || !existsSync(`public/agents/${a.slug}.md`)).map((a) => a.slug), [])
 })
 
 test("requests go to the right specialist, and to nobody when nobody fits", () => {
@@ -149,8 +149,9 @@ test("requests go to the right specialist, and to nobody when nobody fits", () =
 })
 
 test("any specialist can be reached by describing what they do", () => {
-  // Their own description, without their name, should bring up nearly all of them.
-  const missed = agents.filter((a) => !rankSpecialists(agents, a.description, "chat").slice(0, 3).some((m) => m.agent.slug === a.slug))
+  // Their own description, without their name, should bring up nearly all of them. (ECC's are found
+  // by their language or job instead: tested below.)
+  const missed = agents.filter((a) => a.division !== ECC && !rankSpecialists(agents, a.description, "chat").slice(0, 3).some((m) => m.agent.slug === a.slug))
   assert.ok(missed.length <= 3, `not found: ${missed.map((a) => a.slug).join(", ")}`)
 })
 
@@ -187,4 +188,45 @@ test("briefs are cut to what matters, and say how they rank with the other rules
 
 test("words meet their other forms", () => {
   for (const [a, b] of [["taxes", "tax"], ["designing", "design"], ["companies", "company"], ["planned", "planning"], ["prices", "price"]]) assert.equal(stem(a), stem(b), `${a} ${b}`)
+})
+
+test("ECC's agents come in for their own language or job, and stay out of everything else", () => {
+  const wants: [Area, string, string][] = [
+    ["chat", "Can you review my Rust code?", "ecc-rust-reviewer"],
+    ["code", "review this vue component", "ecc-vue-reviewer"],
+    ["chat", "look over my Django app's code before I launch", "ecc-django-reviewer"],
+    ["chat", "Check this SQL query, it's slow", "ecc-database-reviewer"],
+    ["chat", "audit my C++ class for memory problems", "ecc-cpp-reviewer"],
+    ["cowork", "critique these C# files", "ecc-csharp-reviewer"],
+    ["chat", "my kotlin project won't compile", "ecc-kotlin-build-resolver"],
+    ["code", "Rust borrow checker error, help", "ecc-rust-build-resolver"],
+    ["chat", "xcode build failed with a linker error", "ecc-swift-build-resolver"],
+    ["code", "the TypeScript build fails with a type error", "ecc-build-error-resolver"],
+    ["chat", "Plan my home network with a Pi-hole", "ecc-homelab-architect"],
+    ["code", "find the dead code in this repo", "ecc-refactor-cleaner"],
+    ["code", "are any errors swallowed in here?", "ecc-silent-failure-hunter"],
+    ["chat", "teach me test-driven development", "ecc-tdd-guide"],
+  ]
+  assert.deepEqual(wants.filter(([area, q, slug]) => pickSpecialist(agents, q, area)?.slug !== slug).map(([area, q]) => `${q}: ${pickSpecialist(agents, q, area)?.slug}`), [])
+  const not: [Area, string][] = [
+    ["chat", "should I take the driving test first?"],
+    ["chat", "how do I get rust off my car?"],
+    ["chat", "I want to go to Java, review my itinerary"],
+    ["chat", "review my essay about the open sea"],
+    ["chat", "write a python script that renames files"],
+    ["chat", "review my code"],
+    ["design", "review this react component's look"],
+    ["image", "a poster about rust code"],
+    ["chat", "my washing machine won't build up pressure"],
+  ]
+  assert.deepEqual(not.map(([area, q]) => [q, pickSpecialist(agents, q, area)] as const).filter(([, a]) => a?.division === ECC).map(([q, a]) => `${q}: ${a!.slug}`), [])
+  // Choosing one by hand, and staying with them for a short follow-up, works like for anyone else.
+  assert.equal(pickSpecialist(agents, "make it shorter", "chat", "ecc-go-reviewer")?.slug, "ecc-go-reviewer")
+})
+
+test("ECC's agents don't change who the others are found by", () => {
+  const before = agents.filter((a) => a.division !== ECC)
+  const asked = [...CHAT.map(([q]) => ["chat", q] as [Area, string]), ...OTHERS.map(([area, q]) => [area, q] as [Area, string])]
+  assert.ok(before.length < agents.length)
+  assert.deepEqual(asked.filter(([area, q]) => pickSpecialist(before, q, area)?.slug !== pickSpecialist(agents, q, area)?.slug), [])
 })
