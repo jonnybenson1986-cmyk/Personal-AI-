@@ -44,8 +44,12 @@
     "sucrase": "3.35.1"
   },
   "devDependencies": {
+    "@iarna/toml": "^2.2.5",
     "@netlify/edge-functions": "^4.0.2",
     "@types/node": "^26.6.5",
+    "ajv": "^8.21.0",
+    "js-yaml": "^5.6.1",
+    "sql.js": "^1.17.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
     "vite-plugin-pwa": "^2.0.0",
